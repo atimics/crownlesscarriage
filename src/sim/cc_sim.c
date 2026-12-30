@@ -17889,6 +17889,12 @@ static bool ApplyBuyTreasure(CcSim *sim, const CcCommand *command,
     return true;
 }
 
+int32_t CcSimTreasureSalePrice(const CcTreasure *treasure)
+{
+    return treasure == NULL ? 0 :
+        MaximumI32(1, treasure->appraised_value * 3 / 4);
+}
+
 static bool ApplySellTreasure(CcSim *sim, const CcCommand *command,
                               char *error, size_t error_capacity)
 {
@@ -17907,7 +17913,7 @@ static bool ApplySellTreasure(CcSim *sim, const CcCommand *command,
                  "The carriage does not carry that named treasure.");
         return false;
     }
-    int32_t payment = MaximumI32(1, treasure->appraised_value * 3 / 4);
+    int32_t payment = CcSimTreasureSalePrice(treasure);
     if (buyer->market_coins < payment) {
         SetError(error, error_capacity,
                  "The local market lacks enough coin to buy that treasure.");

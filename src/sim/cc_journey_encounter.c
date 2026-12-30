@@ -83,6 +83,23 @@ static int32_t RollD6(CcSim *sim,
 }
 
 
+CcRoadCombatCost CcSimRoadCombatCost(const CcSim *sim, int32_t health_lost)
+{
+    CcRoadCombatCost cost = {0};
+    if (sim == NULL) return cost;
+    cost.carriage = ClampI32(7 + sim->journey.danger / 8, 8, 20);
+    cost.crowns = 3 + sim->journey.danger / 12;
+    if (health_lost >= 0) {
+        /* A clean win costs a quarter of the usual damage and no wounds.
+           Losing half your health costs the usual price. */
+        health_lost = ClampI32(health_lost, 0, 100);
+        cost.carriage = (cost.carriage * (50 + health_lost * 3) + 199) / 200;
+        cost.crowns = (cost.crowns * health_lost + 49) / 50;
+    }
+    cost.crowns = MinimumI32((int32_t)sim->player.coins, cost.crowns);
+    return cost;
+}
+
 static void RollEncounterLoot(CcSim *sim, CcBanditGroup *bandits,
                               const CcJourneyEncounter *journey,
                               CcId combat_event_id,
@@ -176,7 +193,7 @@ static void RollEncounterLoot(CcSim *sim, CcBanditGroup *bandits,
 }
 
 static bool ApplyResolveEncounter(CcSim *sim, CcJourneyOutcome outcome,
-                                  bool provisions,
+                                  bool provisions, int32_t health_lost,
                                   char *error, size_t error_capacity,
                                   const CcJourneyEncounterServices *services)
 {
@@ -263,9 +280,9 @@ static bool ApplyResolveEncounter(CcSim *sim, CcJourneyOutcome outcome,
     CcEventKind event_kind;
     int32_t magnitude;
     if (outcome == CC_JOURNEY_OUTCOME_COMBAT) {
-        int32_t damage = ClampI32(7 + journey.danger / 8, 8, 20);
-        int32_t medical_cost = MinimumI32(
-            (int32_t)sim->player.coins, 3 + journey.danger / 12);
+        CcRoadCombatCost cost = CcSimRoadCombatCost(sim, health_lost);
+        int32_t damage = cost.carriage;
+        int32_t medical_cost = cost.crowns;
         sim->carriage.condition = ClampI32(
             sim->carriage.condition - damage, 0, 100);
         sim->player.coins -= medical_cost;
@@ -462,14 +479,23 @@ bool CcJourneyResolveEncounter(CcSim *sim, const CcCommand *command,
 {
     switch (command->kind) {
         case CC_COMMAND_RESOLVE_ENCOUNTER_COMBAT:
+            /* amount is one more than the health lost. Zero means the fight
+               was not watched, as in every journal before this field. */
+            if (command->amount < 0 || command->amount > 101) {
+                SetError(error, error_capacity,
+                         "The fight report is out of range.");
+                return false;
+            }
             return ApplyResolveEncounter(sim, CC_JOURNEY_OUTCOME_COMBAT,
-                false, error, error_capacity, services);
+                false, command->amount - 1, error, error_capacity, services);
         case CC_COMMAND_RESOLVE_ENCOUNTER_NEGOTIATE:
             return ApplyResolveEncounter(sim, CC_JOURNEY_OUTCOME_NEGOTIATED,
-                false, error, error_capacity, services);
+                false, CC_COMBAT_HEALTH_UNREPORTED, error, error_capacity,
+                services);
         case CC_COMMAND_RESOLVE_ENCOUNTER_PROVISIONS:
             return ApplyResolveEncounter(sim, CC_JOURNEY_OUTCOME_NEGOTIATED,
-                true, error, error_capacity, services);
+                true, CC_COMBAT_HEALTH_UNREPORTED, error, error_capacity,
+                services);
         case CC_COMMAND_WITHDRAW_ENCOUNTER:
             return ApplyWithdrawEncounter(sim, command, error,
                 error_capacity, services);
