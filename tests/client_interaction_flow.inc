@@ -1045,10 +1045,32 @@ static int RunReliefCrateInputRegression(void)
     client_test_pointer_active = false;
     ClientInputClearPressed();
     CRATE_INPUT_CHECK(!relief->loading_crate_carried &&
-        relief->loading_progress == 1 &&
-        origin->stock[CC_GOOD_FOOD] == stock - 1 &&
-        sim.player.cargo[CC_GOOD_FOOD] == cargo + 1,
-        "The carriage card must stow the carried crate.");
+        relief->loading_progress == relief->quantity &&
+        relief->quantity > 1 &&
+        origin->stock[CC_GOOD_FOOD] == stock - relief->quantity &&
+        sim.player.cargo[CC_GOOD_FOOD] == cargo + relief->quantity &&
+        strstr(message, "All") != NULL,
+        "Placing the first crate must bring the rest of the load aboard.");
+    {
+        /* A full carriage stops the hands with the reason, crate by crate. */
+        static CcSim full;
+        CcSimInit(&full, 42U);
+        CcSituation *charter = NULL;
+        for (int32_t i = 0; i < full.situation_count; ++i)
+            if (full.situations[i].id == relief->id)
+                charter = &full.situations[i];
+        CRATE_INPUT_CHECK(charter != NULL &&
+            CcSimApply(&full, &accept, error, sizeof(error)), error);
+        int32_t room = full.player.cargo_capacity -
+                       CcPlayerCargoUsed(&full.player);
+        full.player.cargo[CC_GOOD_TOOLS] += room - 2;
+        LoadRemainingReliefCrates(NULL, &full, message, sizeof(message));
+        CRATE_INPUT_CHECK(charter->loading_progress == 2 &&
+            !charter->loading_crate_carried &&
+            strstr(message, "2 of 8") != NULL &&
+            strstr(message, "cargo slot") != NULL,
+            "A full carriage must stop the load and say why.");
+    }
     CcJournalAbandon(&journal);
     (void)remove(path);
 #undef CRATE_INPUT_CHECK
