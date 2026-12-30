@@ -272,8 +272,21 @@ typedef struct ContextAction {
     bool active;
 } ContextAction;
 
+/* What the last won road fight cost and paid. Shown until dismissed. */
+typedef struct RoadSpoils {
+    bool open;
+    int32_t health_lost;
+    int32_t carriage_damage;
+    CcMoney wound_cost;
+    CcGood good;
+    int32_t quantity;
+    char trophy[CC_MAP_NAME_CAPACITY];
+    int32_t trophy_value;
+} RoadSpoils;
+
 typedef struct LocalState {
     bool adventure_ui;
+    RoadSpoils road_spoils;
     CcInteractionPlan interactions;
     CcInteractionState interaction;
     /* A presented town figure keeps its resident while the renderer rebuilds
@@ -417,6 +430,7 @@ static bool ApplyCommand(CcJournal *journal, CcSim *sim, CcCommand command,
                          char *message, size_t message_capacity);
 static void DrawAdventureConversation(const CcSim *sim, const LocalState *local);
 static int AdventureTextSize(int base);
+static const CcTreasure *PlayerTrophy(const CcSim *sim);
 static int AdventureWrap(const char *text, int x, int y, int width, int size, Color color);
 static int AdventureText(const char *text, int x, int y, int width, int size, Color color, bool draw);
 static int HeaderFitText(const char *text, int width, int initial_size,
@@ -1519,6 +1533,7 @@ static void ResetLocalState(LocalState *local)
     local->conversation_name[0] = '\0';
     local->conversation_line[0] = '\0';
     local->gate_voice_open = false;
+    local->road_spoils = (RoadSpoils){0};
     local->road_news_ready = false;
     local->conversation_report_response = false;
     local->conversation_oven_response = false;
@@ -4855,7 +4870,8 @@ static ContextActionSet BuildContextActions(
     if (sim->mine.phase != CC_MINE_NONE) return set;
     /* The gate voice holds the input until it ends, and ENTER means
        "Thank you" there: offer nothing else meanwhile. */
-    if (view == VIEW_LOCAL && local->gate_voice_open) return set;
+    if (view == VIEW_LOCAL &&
+        (local->gate_voice_open || local->road_spoils.open)) return set;
     if (local->adventure_ui && (view == VIEW_TRADE || view == VIEW_PAUSE || view == VIEW_LEDGER)) return set;
     int32_t pony = CcPonyOnRoad(sim);
     if (view == VIEW_LOCAL && pony >= 0 && !LocalCombatActive(local)) {
@@ -7705,13 +7721,8 @@ static void DrawJourneyEncounter(const CcSim *sim)
             return_minutes / 60, return_minutes % 60));
     int32_t reaction = CcSimBanditReactionRoll(
         sim, sim->journey.route_id);
-    int32_t combat_damage = 7 + sim->journey.danger / 8;
-    if (combat_damage < 8) combat_damage = 8;
-    if (combat_damage > 20) combat_damage = 20;
-    int32_t wound_cost = 3 + sim->journey.danger / 12;
-    if ((CcMoney)wound_cost > sim->player.coins) {
-        wound_cost = (int32_t)sim->player.coins;
-    }
+    CcRoadCombatCost clean = CcSimRoadCombatCost(sim, 0);
+    CcRoadCombatCost rough = CcSimRoadCombatCost(sim, 100);
     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(),
                   Fade(BACKGROUND, 0.56f));
     DrawPanel((Rectangle){350.0f, 170.0f, 580.0f, 320.0f},
@@ -7743,8 +7754,8 @@ static void DrawJourneyEncounter(const CcSim *sim)
             386, 393, 12, TEAL);
     }
     CcOverlayDrawText(
-        TextFormat("IF YOU WIN  /  CARRIAGE -%d  /  WOUNDS %d CROWNS",
-                   combat_damage, wound_cost),
+        TextFormat("IF YOU WIN  /  CARRIAGE -%d TO -%d  /  WOUNDS %d TO %d CROWNS",
+                   clean.carriage, rough.carriage, clean.crowns, rough.crowns),
         386, 425, 10, DANGER);
     CcOverlayDrawText(
         "Withdraw now: 0 crowns, no extra clock time; road security may fall.",
@@ -7786,6 +7797,7 @@ static bool ApplyCommand(CcJournal *journal, CcSim *sim, CcCommand command,
             case CC_COMMAND_TRADE_SUPPLY:
             case CC_COMMAND_BUY_MAP:
             case CC_COMMAND_SELL_MAP:
+            case CC_COMMAND_SELL_TREASURE:
             case CC_COMMAND_RESOLVE_ENCOUNTER_NEGOTIATE:
                 CcAudioPlay(CC_SOUND_COINS); break;
             case CC_COMMAND_ACCEPT_SITUATION:
@@ -7857,6 +7869,11 @@ static bool ApplyCommand(CcJournal *journal, CcSim *sim, CcCommand command,
             return true;
             break;
         case CC_COMMAND_BUY_MAP: confirmation = "Traveller's notes bought."; break;
+        case CC_COMMAND_SELL_TREASURE:
+            (void)snprintf(message, message_capacity,
+                           "Trophy sold for %" PRId64 " crowns.",
+                           sim->player.coins - coins_before);
+            return true;
         case CC_COMMAND_SELL_MAP: confirmation = "Traveller's notes sold."; break;
         case CC_COMMAND_ACCEPT_SITUATION: confirmation = "Quest accepted."; break;
         case CC_COMMAND_ABANDON_SITUATION: confirmation = "Quest abandoned."; break;
@@ -7934,6 +7951,7 @@ static bool ApplyHorseCare(CcJournal *journal, CcSim *sim,
 static void DrawAdventureCourtNotes(const CcSim *sim, const LocalState *local);
 #include "client/cc_adventure.inc"
 #include "client/cc_gate_voice_ui.inc"
+#include "client/cc_road_spoils.inc"
 #include "client/cc_road_news_ui.inc"
 #include "client/cc_oven_court.inc"
 #include "client/cc_mine_view.inc"
@@ -10280,6 +10298,7 @@ static void HandleInput(CcJournal **journal, CcSim *sim, int32_t *selected,
         } else HandleMineInput(*journal,sim,local,local_target,delta_time,message,message_capacity);
         return;
     }
+    if (HandleRoadSpoilsInput(local, *view)) return;
     if (HandleGateVoiceInput(*journal, sim, local, *view)) return;
     if (HandleCaravanRecovery(local, view, return_view, GetTime(),
                                message, message_capacity)) return;
@@ -11701,13 +11720,9 @@ static void HandleInput(CcJournal **journal, CcSim *sim, int32_t *selected,
         if (local->journey_combat_active) {
             if (local->course.defenses_completed > 0 &&
                 sim->journey.active) {
-                CcCommand victory = {
-                    .kind = CC_COMMAND_RESOLVE_ENCOUNTER_COMBAT
-                };
-                if (ApplyCommand(*journal, sim, victory, message,
-                                 message_capacity)) {
+                if (ResolveRoadVictory(*journal, sim, local, message,
+                                       message_capacity)) {
                     *selected = FirstOutgoingRouteIndex(sim);
-                    BeginRoadTravelState(sim, local);
                     *view = VIEW_LOCAL;
                 }
             }
@@ -13842,6 +13857,11 @@ int main(int argc, char **argv)
             view != VIEW_DUNGEON &&
             view != VIEW_CARRIAGE && view != VIEW_CHARACTER) {
             if (!local.adventure_ui) DrawCommandBar(view, &local);
+        }
+        /* Over the world labels: the road waits for this panel. */
+        if (view == VIEW_LOCAL && local.road_spoils.open) {
+            CcOverlayFlush();
+            DrawRoadSpoils(&local);
         }
         if (view == VIEW_LOCAL && sim.pony_company.encounter >= 0) {
             CcOverlayFlush();

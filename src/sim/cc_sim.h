@@ -2534,6 +2534,14 @@ const char *CcJourneyPaceName(CcJourneyPace pace);
 int32_t CcJourneySmoothRoadLine(const CcSim *sim);
 int32_t CcSimJourneyEtaMinutes(const CcSim *sim);
 int32_t CcSimJourneyWithdrawalMinutes(const CcSim *sim);
+/* What breaking the cordon costs. health_lost is 0 to 100, or
+   CC_COMBAT_HEALTH_UNREPORTED for the fixed price of an unwatched fight. */
+#define CC_COMBAT_HEALTH_UNREPORTED (-1)
+typedef struct CcRoadCombatCost {
+    int32_t carriage;
+    int32_t crowns;
+} CcRoadCombatCost;
+CcRoadCombatCost CcSimRoadCombatCost(const CcSim *sim, int32_t health_lost);
 CcJourneyStopKind CcSimJourneyStop(const CcSim *sim);
 int32_t CcSimJourneyWatchNumber(const CcSim *sim);
 /* True once the afternoon watch has begun and the company is on the road:
@@ -2820,6 +2828,8 @@ int32_t CcSimWarSupplyCrisisAtSettlement(const CcSim *sim,
 CcMoney CcSimTrackedGold(const CcSim *sim);
 int32_t CcSimTrackedGood(const CcSim *sim, CcGood good);
 const CcTreasure *CcSimTreasure(const CcSim *sim, CcId id);
+/* What a town market pays the player for a named treasure. */
+int32_t CcSimTreasureSalePrice(const CcTreasure *treasure);
 int32_t CcSimTreasureCountForOwner(const CcSim *sim, CcId owner_id);
 /* One passage of an archive tome, written out from what the sim holds about the
    place that made it. The four forms the vaults bind are already four kinds of

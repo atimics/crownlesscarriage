@@ -1832,6 +1832,34 @@ static int RunAdventureTradeTermsRegression(void)
     AdventureTradeConfirmTouchLabel(&quote, 1, touch_label, sizeof(touch_label));
     TERMS_CHECK(quote.available && strstr(touch_label, "Sell 1 Bread. Sale value:") == touch_label,
         "The enabled Sell action must state the full sale value.");
+    {
+        /* T sells the newest road trophy from the Sell tab, and only there. */
+        TERMS_CHECK(AdventureTrophyForSale(&sim, &local) == NULL,
+            "A company with no trophy must not see a trophy sale.");
+        CcTreasure *trophy = &sim.treasures[sim.treasure_count++];
+        *trophy = (CcTreasure){.id = CcMakeId(CC_ENTITY_TREASURE, 999999U),
+            .owner_id = sim.player.id, .location_id = place->id,
+            .appraised_value = 8, .craft_work = 1};
+        (void)snprintf(trophy->name, sizeof(trophy->name),
+                       "Outlaw Trophy of Test");
+        sim.player.treasure_cargo_slots += 1;
+        place->market_coins = 500;
+        CcMoney purse = sim.player.coins;
+        ClientView trade_view = VIEW_TRADE;
+        queued_key_press[KEY_T] = true;
+        (void)HandleAdventureTrade(NULL, &sim, &local, &trade_view,
+                                   message, sizeof(message));
+        ClientInputClearPressed();
+        TERMS_CHECK(sim.player.coins == purse + 6 &&
+            trophy->owner_id == place->id &&
+            sim.player.treasure_cargo_slots == 0 &&
+            strstr(local.receipt, "6 crowns") != NULL,
+            "T must sell the road trophy for its quoted price.");
+        TERMS_CHECK(AdventureTrophyForSale(&sim, &local) == NULL,
+            "A sold trophy must leave the sale.");
+        sim.player.coins = purse;
+        local.receipt[0] = '\0';
+    }
     sim.player.cargo[CC_GOOD_FOOD] = 0;
     local.trade_mode = 0;
     CcMoney coins = sim.player.coins;

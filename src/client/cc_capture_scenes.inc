@@ -1258,6 +1258,13 @@ static bool CcCapturePrepareMessage(const CcCaptureRequest *request, CcCaptureSc
     } else if (request->capture_creature_media) {
         (void)snprintf(message, message_size, "Creature settlement.");
     }
+    if (request->capture_spoils) {
+        BeginRoadLocalState(scene->sim, scene->local, true);
+        scene->local->agent.combat.health = 73.0f;
+        if (!ResolveRoadVictory(NULL, scene->sim, scene->local, message,
+                                message_size)) return false;
+        *scene->view = VIEW_LOCAL;
+    }
     if (request->capture_road) {
         (void)snprintf(message, message_size, "Break the company line.");
     } else if (request->capture_parley) {

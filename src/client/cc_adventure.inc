@@ -893,6 +893,23 @@ static Rectangle AdventureConfirmBounds(Rectangle panel)
 }
 
 
+/* The newest road trophy this town could buy, while the Sell tab is open. */
+static const CcTreasure *AdventureTrophyForSale(const CcSim *sim,
+    const LocalState *local)
+{
+    const CcTreasure *trophy = local->trade_mode == 1 ? PlayerTrophy(sim) : NULL;
+    return trophy != NULL && trophy->location_id == sim->player.location_id ?
+        trophy : NULL;
+}
+
+static Rectangle AdventureTrophyBounds(Rectangle panel)
+{
+    /* Under the carriage load, clear of the quote on the right. */
+    return (Rectangle){panel.x + 24.0f, panel.y + panel.height - 152.0f,
+        panel.width < 700.0f ? panel.width - 48.0f :
+            panel.width * 0.48f - 24.0f, 38.0f};
+}
+
 static Rectangle GrainFundButton(Rectangle panel, bool stop)
 {
     return (Rectangle){panel.x + 28 + (stop ? panel.width * .5f : 0),
@@ -1120,6 +1137,14 @@ static void DrawAdventureTrade(const CcSim *sim, LocalState *local,
     (void)AdventureWrap(quote.reason[0] != '\0' ? quote.reason : supply_detail,
         x, (int)panel.y + (readable_canvas ? 415 : 360),
         summary_width, AdventureTextSize(readable_canvas ? 15 : 13), MUTED);
+    const CcTreasure *trophy = AdventureTrophyForSale(sim, local);
+    if (trophy != NULL) {
+        int32_t price = CcSimTreasureSalePrice(trophy);
+        bool affordable = place->market_coins >= price;
+        AdventureButton(AdventureTrophyBounds(panel),
+            affordable ? TextFormat("Sell road trophy: %d crowns  T", price) :
+                "This town cannot afford your trophy", affordable, false);
+    }
     DrawLine((int)panel.x + 24, (int)(panel.y + panel.height) - (readable_canvas ? 106 : 89),
         (int)(panel.x + panel.width) - 24,
         (int)(panel.y + panel.height) - (readable_canvas ? 106 : 89), Fade(TEAL, 0.5f));
@@ -1183,6 +1208,15 @@ static bool HandleAdventureTrade(CcJournal *journal, CcSim *sim, LocalState *loc
                 (void)snprintf(local->receipt, sizeof(local->receipt), "Read the current bakery offer, then confirm again.");
             }
         }
+        return true;
+    }
+    const CcTreasure *trophy = AdventureTrophyForSale(sim, local);
+    if (trophy != NULL && !changed && (ClientKeyPressed(KEY_T) ||
+            AdventureHit(AdventureTrophyBounds(panel)))) {
+        CcCommand sell = {.kind = CC_COMMAND_SELL_TREASURE,
+                          .target_id = trophy->id};
+        (void)ApplyCommand(journal, sim, sell, message, capacity);
+        (void)snprintf(local->receipt, sizeof(local->receipt), "%s", message);
         return true;
     }
     if (local->trade_mode != 2) {

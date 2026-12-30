@@ -185,6 +185,36 @@ int main(void)
     printf("loot_tests: %d fights, %d trophies\n", blocked, trophies_total);
 
 
+    /* Fighting well is worth it; an unreported fight keeps the old price. */
+    const int32_t reports[] = {1, 51, 101, 0};
+    int32_t worn[4] = {0};
+    int32_t paid[4] = {0};
+    for (int32_t i = 0; i < 4; ++i) {
+        CcSim scored;
+        CC_CHECK(PrepareBlockedEncounter(&scored, UINT32_C(0x100dca1e),
+                                         error, sizeof(error)) != NULL);
+        scored.player.coins = 100;
+        const int32_t condition = scored.carriage.condition;
+        const CcRoadCombatCost quote =
+            CcSimRoadCombatCost(&scored, reports[i] - 1);
+        CcCommand report = {.kind = CC_COMMAND_RESOLVE_ENCOUNTER_COMBAT,
+                            .amount = 102};
+        const uint64_t untouched = CcSimHash(&scored);
+        CC_CHECK(!CcSimApply(&scored, &report, error, sizeof(error)));
+        report.amount = -1;
+        CC_CHECK(!CcSimApply(&scored, &report, error, sizeof(error)));
+        CC_CHECK(CcSimHash(&scored) == untouched);
+        report.amount = reports[i];
+        CC_CHECK(CcSimApply(&scored, &report, error, sizeof(error)));
+        worn[i] = condition - scored.carriage.condition;
+        paid[i] = (int32_t)(100 - scored.player.coins);
+        CC_CHECK(worn[i] == quote.carriage && paid[i] == quote.crowns);
+    }
+    CC_CHECK(paid[0] == 0 && worn[0] > 0);
+    CC_CHECK(worn[0] < worn[1] && worn[1] < worn[2]);
+    CC_CHECK(paid[1] < paid[2]);
+    CC_CHECK(worn[1] == worn[3] && paid[1] == paid[3]);
+
     CcSim empty_road;
     CcBanditGroup *collectors = PrepareBlockedEncounter(
         &empty_road, UINT32_C(0x700b100d), error, sizeof(error));
