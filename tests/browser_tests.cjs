@@ -899,7 +899,9 @@ async function main() {
             taps, reissues:Math.max(0,taps-1), samples}], null, 2));
         assert.fail(`Crate ${crate} ${action} stalled: ${JSON.stringify(samples)}`);
       }
-      for (let crate = 1; crate <= 8; ++crate) {
+      /* The player carries one crate; the granary hands load the other seven. */
+      {
+        const crate = 1, aboard = 8;
         console.log('loading relief crate', crate);
         await walkRelief(crate, 'Walk to granary stack', 'Lift one relief crate');
         assert.equal(await mobile.evaluate(() =>
@@ -914,8 +916,7 @@ async function main() {
           `Crate ${crate} Lift must hold the player at the granary`);
         await mobile.waitForFunction(() => Module.crownlessTouchFrame?.buttons.some(
           button => button.label === 'Walk to carriage'), undefined, {timeout:8000});
-        if (crate === 1)
-          await mobile.screenshot({path:path.join(output, 'mobile-carrying-relief-crate.png')});
+        await mobile.screenshot({path:path.join(output, 'mobile-carrying-relief-crate.png')});
         await walkRelief(crate, 'Walk to carriage', 'Place crate in carriage');
         assert.equal(await mobile.evaluate(() =>
           Module.crownlessLocalNavigation.interaction_navigation), false,
@@ -931,9 +932,9 @@ async function main() {
           Module.crownlessLocalNavigation.interaction_navigation), false,
           `Crate ${crate} Stow must hold the player at the carriage`);
         try {
-          await mobile.waitForFunction(crate =>
-            Module.crownlessTouchFrame?.reading.includes(`Cargo ${crate}/12`),
-          crate, {timeout:8000});
+          await mobile.waitForFunction(aboard =>
+            Module.crownlessTouchFrame?.reading.includes(`Cargo ${aboard}/12`),
+          aboard, {timeout:8000});
         } catch (error) {
           await mobile.screenshot({path:path.join(output, 'mobile-relief-stow-mismatch.png')});
           const frame = await mobile.evaluate(() => Module.crownlessTouchFrame);
@@ -950,7 +951,6 @@ async function main() {
           await phone.storageState({path:process.env.CC_BROWSER_CAPTURE_STORAGE + `.crate${crate}`,
             indexedDB:true});
         }
-        if (crate < 8) await controls.button('Walk to granary stack').waitFor();
       }
       await fs.writeFile(path.join(output, 'relief-walks.json'),
         JSON.stringify(reliefWalks, null, 2));

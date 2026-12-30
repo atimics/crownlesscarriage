@@ -10242,6 +10242,36 @@ static int RunSoloPartyWipeRegression(void)
 }
 #endif
 
+/* The player carries the first crate. Once it is aboard, the granary hands
+   follow with the rest. Each crate is still its own saved command, so the
+   load, the stock and the cargo room stay exact. In a shared world other
+   players may be carrying, so there everyone still lifts their own. */
+static void LoadRemainingReliefCrates(CcJournal *journal, CcSim *sim,
+                                      char *message, size_t message_capacity)
+{
+    const CcSituation *relief = CcSimAcceptedSituation(sim);
+    if (CcCoopClientActive() || relief == NULL ||
+        relief->kind != CC_SITUATION_RELIEF_DELIVERY) return;
+    char reason[192] = "";
+    int32_t loaded = 0;
+    while (CcSimReliefCratesToLoad(relief) > 0) {
+        CcCommand lift = {.kind = CC_COMMAND_PICKUP_RELIEF_CRATE,
+                          .target_id = relief->id};
+        CcCommand stow = {.kind = CC_COMMAND_STOW_RELIEF_CRATE,
+                          .target_id = relief->id};
+        if (!ApplyCommand(journal, sim, lift, reason, sizeof(reason)) ||
+            !ApplyCommand(journal, sim, stow, reason, sizeof(reason))) break;
+        ++loaded;
+    }
+    if (CcSimReliefCratesToLoad(relief) == 0 && loaded > 0)
+        (void)snprintf(message, message_capacity,
+            "The granary hands load the rest. All %d crates are aboard.",
+            relief->quantity);
+    else if (CcSimReliefCratesToLoad(relief) > 0)
+        (void)snprintf(message, message_capacity, "%d of %d crates aboard. %s",
+                       relief->loading_progress, relief->quantity, reason);
+}
+
 static bool SetRoadTravelStopped(CcSim *sim, LocalState *local, bool stopped,
     char *message, size_t capacity)
 {
@@ -11775,7 +11805,9 @@ static void HandleInput(CcJournal **journal, CcSim *sim, int32_t *selected,
                 .kind=context_action == CONTEXT_ACTION_PICKUP_RELIEF_CRATE ?
                     CC_COMMAND_PICKUP_RELIEF_CRATE : CC_COMMAND_STOW_RELIEF_CRATE,
                 .target_id=relief != NULL ? relief->id : 0U};
-            (void)ApplyCommand(*journal,sim,carry,message,message_capacity);
+            if (ApplyCommand(*journal,sim,carry,message,message_capacity) &&
+                carry.kind == CC_COMMAND_STOW_RELIEF_CRATE)
+                LoadRemainingReliefCrates(*journal,sim,message,message_capacity);
             return;
         }
         if (context_action == CONTEXT_ACTION_APPROACH_RELIEF_CRATES ||
