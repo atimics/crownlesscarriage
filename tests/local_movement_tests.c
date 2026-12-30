@@ -1440,6 +1440,78 @@ static CcCombatOutcome RunCombatStrike(CcLocalAgent *attacker,
     exit(1);
 }
 
+/* Retiming a swing must not change how hard it hits. */
+static void TestStrikeBalance(void)
+{
+    static const CcHumanoidStrikeStyle styles[] = {
+        CC_HUMANOID_STRIKE_CUT, CC_HUMANOID_STRIKE_HEAVY,
+        CC_HUMANOID_STRIKE_SWEEP, CC_HUMANOID_STRIKE_TELEGRAPHED};
+    for (int32_t i = 0; i < 4; ++i) {
+        CcLocalAgent attacker;
+        CcLocalAgent defender;
+        bool raider = styles[i] == CC_HUMANOID_STRIKE_TELEGRAPHED;
+        InitCombatant(&attacker, (Vector2){4.0f, 3.0f}, 0.0f,
+                      raider ? CC_COMBAT_RAIDER : CC_COMBAT_PLAYER);
+        InitCombatant(&defender, (Vector2){4.0f, 3.95f}, PI,
+                      raider ? CC_COMBAT_PLAYER : CC_COMBAT_RAIDER);
+        if (!CcLocalCombatBeginStrike(&attacker, &defender)) exit(1);
+        if (styles[i] == CC_HUMANOID_STRIKE_HEAVY ||
+            styles[i] == CC_HUMANOID_STRIKE_SWEEP) {
+            attacker.combat.active_skill =
+                styles[i] == CC_HUMANOID_STRIKE_HEAVY ?
+                CC_COMBAT_SKILL_CRUSHING_BLOW : CC_COMBAT_SKILL_SUNDER;
+            CcHumanoidGaitSetStrikeStyle(&attacker.humanoid, styles[i]);
+        }
+        CcCombatOutcome outcome = CC_COMBAT_OUTCOME_NONE;
+        for (int32_t frame = 0; frame < 120; ++frame) {
+            CcLocalAgentUpdate(&attacker, 1.0f / 60.0f, false);
+            if (CcHumanoidGaitConsumeStrikeImpact(&attacker.humanoid)) {
+                outcome = CcLocalCombatResolveStrike(&attacker, &defender);
+                break;
+            }
+        }
+        float speed = defender.combat.impact_speed;
+        if (outcome != CC_COMBAT_OUTCOME_HIT || speed < 3.6f ||
+            speed > 5.0f) {
+            (void)fprintf(stderr,
+                          "strike balance failed: style %d outcome %d speed %.2f\n",
+                          (int)styles[i], (int)outcome, speed);
+            exit(1);
+        }
+    }
+}
+
+/* A clean hit stops a light swing. A heavy skill pushes through it. */
+static void TestStrikeInterrupt(void)
+{
+    for (int32_t heavy = 0; heavy < 2; ++heavy) {
+        CcLocalAgent attacker;
+        CcLocalAgent defender;
+        InitCombatant(&attacker, (Vector2){4.0f, 3.0f}, 0.0f,
+                      CC_COMBAT_PLAYER);
+        InitCombatant(&defender, (Vector2){4.0f, 3.82f}, PI,
+                      CC_COMBAT_RAIDER);
+        if (!CcLocalCombatBeginStrike(&defender, &attacker)) {
+            (void)fprintf(stderr, "raider could not begin a strike\n");
+            exit(1);
+        }
+        if (heavy != 0) {
+            defender.combat.active_skill = CC_COMBAT_SKILL_CRUSHING_BLOW;
+        }
+        /* The quick cut starts with the raider and still lands first. */
+        CcCombatOutcome outcome = RunCombatStrike(&attacker, &defender);
+        bool still_striking =
+            defender.humanoid.action == CC_HUMANOID_ACTION_STRIKE;
+        if (outcome != CC_COMBAT_OUTCOME_HIT ||
+            still_striking != (heavy != 0)) {
+            (void)fprintf(stderr,
+                          "strike interrupt failed: heavy %d outcome %d striking %d\n",
+                          heavy, outcome, still_striking);
+            exit(1);
+        }
+    }
+}
+
 static void TestSharedCombat(void)
 {
     CcLocalAgent attacker;
@@ -4120,6 +4192,8 @@ int main(void)
         return 1;
     }
 
+    TestStrikeBalance();
+    TestStrikeInterrupt();
     TestSharedCombat();
     TestDeathLifecycle();
     TestTargetDrivenCombat();

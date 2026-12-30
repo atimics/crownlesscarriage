@@ -40,15 +40,14 @@ static void PrepareActionReel(LocalState *local, ActionReelState *reel)
                              CC_COMBAT_GUARD);
     }
     CcLocalAgent *opponent = &local->course.raiders[0];
-    CcLocalAgentInit(opponent, (Vector2){18.20f, 9.65f}, false);
+    /* A town fence crosses the old walk in from the east. */
+    CcLocalAgentInit(opponent, (Vector2){15.40f, 9.65f}, false);
     opponent->crowned = false;
     opponent->tunic_color = DANGER;
     opponent->facing_yaw = -0.5f * PI;
     CcLocalCombatSetTeam(opponent, CC_COMBAT_RAIDER);
     CcLocalAgentSetAthleticLevel(opponent, CC_ATHLETIC_MOBILITY, 3);
     CcLocalAgentSetAthleticLevel(opponent, CC_ATHLETIC_POWER, 3);
-    (void)CcLocalAgentSetExactTarget(
-        opponent, (Vector3){15.40f, 0.0f, 9.65f}, false);
     CcLocalAgentInit(&local->course.raiders[1],
                      (Vector2){91.0f, 65.0f}, false);
     local->course.raiders[1].crowned = false;

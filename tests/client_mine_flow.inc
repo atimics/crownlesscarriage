@@ -596,7 +596,7 @@ static int RunMineInputRegression(void)
             fabsf(input_local.agent.position.z-16.0f)<.001f,
             "C must stage the saved hauler group at the saved mine approach.");
         Camera3D fight_camera=CcLocalMineCombatCamera(
-            &input_local.agent,&input_local.course,input_local.mine_facing);
+            &input_local.agent,&input_local.course);
         float fight_dx=fight_camera.position.x-input_local.agent.position.x;
         float fight_dy=fight_camera.position.y-input_local.agent.position.y;
         float fight_dz=fight_camera.position.z-input_local.agent.position.z;

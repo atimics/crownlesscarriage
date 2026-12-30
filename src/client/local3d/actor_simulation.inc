@@ -79,11 +79,8 @@ static Vector3 CombatWeaponDirectionAt(const CcLocalAgent *agent,
                                 CombatScale(forward, 0.12f))), forward);
     }
 
-    float phase = CombatClamp(action_time / 1.20f, 0.0f, 1.0f);
     Vector3 chamber;
     Vector3 cut;
-    float chamber_end = 0.22f;
-    float cut_end = 0.58f;
     if (agent->combat.active_skill == CC_COMBAT_SKILL_CRUSHING_BLOW) {
         chamber = CombatNormalizeOr(
             CombatAdd(CombatScale(up, 0.96f),
@@ -93,8 +90,6 @@ static Vector3 CombatWeaponDirectionAt(const CcLocalAgent *agent,
             CombatAdd(CombatScale(forward, 0.90f),
                       CombatAdd(CombatScale(up, -0.42f),
                                 CombatScale(right, -0.08f))), forward);
-        chamber_end = 0.32f;
-        cut_end = 0.64f;
     } else if (agent->combat.active_skill == CC_COMBAT_SKILL_SUNDER) {
         chamber = CombatNormalizeOr(
             CombatAdd(CombatScale(right, 0.94f),
@@ -104,8 +99,6 @@ static Vector3 CombatWeaponDirectionAt(const CcLocalAgent *agent,
             CombatAdd(CombatScale(right, -0.82f),
                       CombatAdd(CombatScale(forward, 0.56f),
                                 CombatScale(up, 0.08f))), forward);
-        chamber_end = 0.26f;
-        cut_end = 0.60f;
     } else {
         chamber = CombatNormalizeOr(
             CombatAdd(CombatScale(right, 0.72f),
@@ -116,17 +109,14 @@ static Vector3 CombatWeaponDirectionAt(const CcLocalAgent *agent,
                       CombatAdd(CombatScale(forward, 0.78f),
                                 CombatScale(up, 0.18f))), forward);
     }
-    if (phase < chamber_end) {
-        return CombatDirectionBlend(guard, chamber,
-            SmoothStep01(phase / chamber_end), guard);
-    }
-    if (phase < cut_end) {
-        return CombatDirectionBlend(chamber, cut,
-            SmoothStep01((phase - chamber_end) /
-                         (cut_end - chamber_end)), cut);
-    }
-    return CombatDirectionBlend(cut, guard,
-        SmoothStep01((phase - cut_end) / (1.0f - cut_end)), guard);
+    CcMotionStrikeSample strike;
+    if (agent->humanoid.motion.clip == NULL ||
+        !CcMotionClipSampleStrike(agent->humanoid.motion.clip->id,
+                                  action_time, &strike)) return guard;
+    Vector3 direction = CombatDirectionBlend(guard, chamber, strike.chamber,
+                                             guard);
+    direction = CombatDirectionBlend(direction, cut, strike.drive, cut);
+    return CombatDirectionBlend(direction, guard, strike.recover, guard);
 }
 
 static float CombatHorizontalDistanceSquared(const CcLocalAgent *a,
@@ -236,6 +226,11 @@ static float CombatStrikeDamage(const CcLocalAgent *attacker)
     if (team == CC_COMBAT_GUARD) base = 21.0f;
     if (team == CC_COMBAT_RAIDER) base = 19.0f;
     return base * AthleticBonus(attacker, CC_ATHLETIC_POWER, 0.08f);
+}
+
+static bool CombatSkillValid(CcCombatSkill skill)
+{
+    return skill >= 0 && skill < CC_COMBAT_SKILL_COUNT;
 }
 
 static bool CombatTeamsHostile(CcCombatTeam first, CcCombatTeam second)
@@ -397,6 +392,12 @@ bool CcLocalAgentApplyDamage(CcLocalAgent *agent, float health_damage,
         CombatDefeat(agent, impact_direction, impact_point, impact_speed);
         return true;
     }
+    /* A clean hit stops a light swing. Heavy skills push through. */
+    if (agent->morphology == CC_MORPHOLOGY_BIPED &&
+        !CombatSkillValid((CcCombatSkill)agent->combat.active_skill) &&
+        CcHumanoidGaitInterruptStrike(&agent->humanoid)) {
+        agent->combat.strike_resolved = true;
+    }
     bool should_collapse = agent->combat.posture <= 0.0f ||
         (impact_speed >= 6.20f && agent->combat.health <= 55.0f);
     if (!should_collapse) {
@@ -468,6 +469,10 @@ bool CcLocalCombatBeginStrike(CcLocalAgent *agent,
         agent->combat.stagger_seconds > 0.0f || !agent->grounded) return false;
     if (target != NULL) CcLocalCombatSetFocus(agent, target);
     if (!CcHumanoidGaitBeginStrike(&agent->humanoid, 1)) return false;
+    if (agent->combat.team == CC_COMBAT_RAIDER) {
+        CcHumanoidGaitSetStrikeStyle(&agent->humanoid,
+                                     CC_HUMANOID_STRIKE_TELEGRAPHED);
+    }
     agent->combat.strike_resolved = false;
     agent->combat.active_skill = -1;
     return true;
@@ -609,6 +614,13 @@ CcCombatOutcome CcLocalCombatResolveStrike(CcLocalAgent *attacker,
         CombatScale(tip_motion, 1.0f / tip_travel) : current_direction;
     float impact_speed = tip_travel /
         fmaxf(attacker->humanoid.last_delta_time, 1.0f / 240.0f);
+    CcMotionStrikeSample strike;
+    if (attacker->humanoid.motion.clip != NULL &&
+        CcMotionClipSampleStrike(attacker->humanoid.motion.clip->id,
+                                 attacker->humanoid.action_time, &strike)) {
+        /* A snappier swing looks faster. It does not hit harder. */
+        impact_speed *= strike.impact_weight;
+    }
     impact_speed = CombatClamp(impact_speed, 2.4f, 9.0f);
     float impact_scale = CombatClamp(0.66f + impact_speed * 0.09f,
                                      0.82f, 1.36f);
@@ -726,11 +738,6 @@ const char *CcLocalCombatTeamName(CcCombatTeam team)
         case CC_COMBAT_NEUTRAL:
         default: return "";
     }
-}
-
-static bool CombatSkillValid(CcCombatSkill skill)
-{
-    return skill >= 0 && skill < CC_COMBAT_SKILL_COUNT;
 }
 
 const char *CcLocalCombatSkillName(CcCombatSkill skill)
@@ -1905,7 +1912,7 @@ int32_t CcLocalCoursePickPlayerTarget(CcLocalCourse *course,
                                  target.texture.width,
                                  target.texture.height, &camera)) {
         if (course->scene == CC_LOCAL_SCENE_MINE) {
-            camera = CcLocalMineCombatCamera(player,course,0);
+            camera = CcLocalMineCombatCamera(player,course);
         } else {
             Camera3D base_camera = course->scene == CC_LOCAL_SCENE_ROAD ?
                 RoadCamera(player->position, false, 0.0f, false,
@@ -1924,11 +1931,13 @@ int32_t CcLocalCoursePickPlayerTarget(CcLocalCourse *course,
     for (int32_t i = 0; i < CC_LOCAL_RAIDER_COUNT; ++i) {
         const CcLocalAgent *raider = &course->raiders[i];
         if (!CombatCanAct(&raider->combat)) continue;
+        /* Half-size goblins get a half-height box. */
+        float scale = CcLocalAgentVisualScale(raider);
         BoundingBox body = {
             .min = {raider->position.x - 0.48f, raider->position.y,
                     raider->position.z - 0.48f},
             .max = {raider->position.x + 0.48f,
-                    raider->position.y + 2.15f,
+                    raider->position.y + 2.15f * scale,
                     raider->position.z + 0.48f}
         };
         RayCollision collision = GetRayCollisionBox(ray, body);
@@ -1942,14 +1951,15 @@ int32_t CcLocalCoursePickPlayerTarget(CcLocalCourse *course,
         for (int32_t i = 0; i < CC_LOCAL_RAIDER_COUNT; ++i) {
             const CcLocalAgent *raider = &course->raiders[i];
             if (!CombatCanAct(&raider->combat)) continue;
+            float scale = CcLocalAgentVisualScale(raider);
             Vector3 center = Vector3Add(
-                raider->position, (Vector3){0.0f, 1.10f, 0.0f});
+                raider->position, (Vector3){0.0f, 1.10f * scale, 0.0f});
             if (!CameraPointInFront(camera, center)) continue;
             Vector2 center_screen = GetWorldToScreenEx(
                 center, camera, target.texture.width, target.texture.height);
             Vector2 head_screen = GetWorldToScreenEx(
                 Vector3Add(raider->position,
-                           (Vector3){0.0f, 2.12f, 0.0f}),
+                           (Vector3){0.0f, 2.12f * scale, 0.0f}),
                 camera, target.texture.width, target.texture.height);
             Vector2 feet_screen = GetWorldToScreenEx(
                 Vector3Add(raider->position,
@@ -2319,7 +2329,8 @@ void CcLocalCourseFixedStepInternal(CcLocalCourse *course,
             runner->attack_cooldown -= delta_time;
             if (runner->attack_cooldown <= 0.0f &&
                 CcLocalCombatBeginStrike(guard, target)) {
-                runner->attack_cooldown = 0.88f + (float)i * 0.07f;
+                /* Slower than the hero, whose swings should decide it. */
+                runner->attack_cooldown = 1.30f + (float)i * 0.09f;
             }
             engaged_guards += 1;
         } else if (CombatCanAct(&guard->combat)) {
@@ -5354,6 +5365,20 @@ static void StepLocalAgent(CcLocalAgent *agent, float delta_time,
 
         desired_x = 0.0f;
         desired_z = 0.0f;
+        CcMotionStrikeSample strike;
+        if (agent->combat.focus_valid && agent->humanoid.motion.clip != NULL &&
+            CcMotionClipSampleStrike(agent->humanoid.motion.clip->id,
+                                     agent->humanoid.motion.time, &strike) &&
+            strike.chamber > 0.5f && strike.drive < 1.0f) {
+            /* Step into the blow, but never inside weapon range. */
+            float toward_x = agent->combat.focus_point.x - agent->position.x;
+            float toward_z = agent->combat.focus_point.z - agent->position.z;
+            float gap = sqrtf(toward_x * toward_x + toward_z * toward_z);
+            if (gap > COMBAT_PLAYER_STANDOFF) {
+                desired_x = toward_x / gap * 1.8f;
+                desired_z = toward_z / gap * 1.8f;
+            }
+        }
     } else if (biped && agent->combat.focus_valid &&
                !agent->humanoid.ragdoll.active) {
         float away_x = agent->position.x - agent->combat.focus_point.x;

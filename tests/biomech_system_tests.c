@@ -1372,13 +1372,14 @@ static void TestContinuousHumanActions(void)
             "a strike did not emit exactly one physical impact window");
     Require(gait.action == CC_HUMANOID_ACTION_GUARD,
             "strike did not recover into guard");
-    if (maximum_strike_step >= 0.055f) {
+    /* At 60 Hz the driven hand may cover its 9 m/s limit, and no more. */
+    if (maximum_strike_step >= 0.16f) {
         (void)fprintf(stderr,
                       "maximum strike landmark step %.4f at frame %d (%s)\n",
                       maximum_strike_step, maximum_strike_step_frame,
                       maximum_strike_step_point);
     }
-    Require(maximum_strike_step < 0.055f,
+    Require(maximum_strike_step < 0.16f,
             "guard/strike/recovery transition snapped a body landmark");
 
     CcHumanoidGait released_gait;

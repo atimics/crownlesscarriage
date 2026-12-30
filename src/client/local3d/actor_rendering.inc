@@ -3816,8 +3816,7 @@ static void DrawCombatSkillTell(const CcLocalAgent *agent)
          agent->combat.active_skill != CC_COMBAT_SKILL_SUNDER)) {
         return;
     }
-    float phase = CombatClamp(agent->humanoid.action_time / 1.20f,
-                              0.0f, 1.0f);
+    float phase = CcMotionPlayerNormalizedTime(&agent->humanoid.motion);
     Color color = agent->combat.active_skill ==
                   CC_COMBAT_SKILL_CRUSHING_BLOW ? WORLD_GOLD : WORLD_VIOLET;
     float radius = 0.40f + sinf(phase * PI) * 0.22f;
@@ -3913,12 +3912,15 @@ static void DrawCombatSword(const CcLocalAgent *agent)
                agent->combat.team == CC_COMBAT_PLAYER ? WORLD_GOLD :
                                                         WORLD_INK);
 
+    CcMotionStrikeSample strike;
     if (agent->combat.weapon_mode == CC_WEAPON_HELD &&
         agent->humanoid.action == CC_HUMANOID_ACTION_STRIKE &&
-        agent->humanoid.action_time > 0.18f &&
-        agent->humanoid.action_time < 0.84f) {
+        agent->humanoid.motion.clip != NULL &&
+        CcMotionClipSampleStrike(agent->humanoid.motion.clip->id,
+                                 agent->humanoid.action_time, &strike) &&
+        strike.drive > 0.02f && strike.recover < 0.35f) {
         Vector3 previous_direction = CombatWeaponDirectionAt(
-            agent, fmaxf(0.0f, agent->humanoid.action_time - 0.075f));
+            agent, fmaxf(0.0f, agent->humanoid.action_time - 0.055f));
         Vector3 previous_tip = PhysicsAdd(
             hand, PhysicsScale(previous_direction, blade_length + 0.16f));
         Color trail = agent->combat.team == CC_COMBAT_RAIDER ?
@@ -5095,19 +5097,54 @@ static void DrawObstacleCourse(Vector3 focus)
             (Color){73, 55, 91, 255});
 }
 
+/* Goblins fight, flinch and fall with the same body the simulation moves,
+   retargeted onto their own proportions. */
+static void DrawGoblinRaider(const CcLocalAgent *raider)
+{
+    Vector3 ground = CcLocalAgentVisualGroundContact(raider);
+    float scale = CcLocalAgentVisualScale(raider);
+    CreatureModelCache *creature =
+        &creature_models[CC_CREATURE_GOBLIN_RAIDER][CC_CREATURE_POSE_IDLE];
+    CcCreatureRigPose rest_rig;
+    CcHumanoidPose rest;
+    CcHumanoidPose body;
+    CcHumanoidSkinPose skin = {0};
+    const CcBipedBodyPlan *plan = CcBipedBodyPlanFor(CC_BIPED_BODY_GOBLIN);
+    bool posed = creature->ready && creature->model.meshCount == 1 &&
+        CcCreatureRigPoseResolve(
+            CreatureRigProfileForVariant(CC_CREATURE_GOBLIN_RAIDER), 0.0f,
+            0.0f, (CcLimbVec3){0}, 0.0f, 1.0f, &rest_rig) &&
+        CcHumanoidPoseFromBipedRig(&rest_rig, plan, (CcLimbVec3){0}, 0.0f,
+                                   1.0f, &rest) &&
+        CcHumanoidPoseRetarget(AgentRenderPose(raider), &rest,
+                               ToLimbVector(ground), raider->facing_yaw,
+                               &body);
+    if (posed) {
+        CcHumanoidSkinPoseResolve(&body, &skin);
+        posed = skin.valid && PoseHumanoidSkin(
+            creature, &skin, CC_CREATURE_GOBLIN_RAIDER, true, true);
+    }
+    if (!posed) {
+        (void)DrawCreatureGait3D(
+            CC_CREATURE_GOBLIN_RAIDER, CC_CREATURE_POSE_IDLE, ground,
+            raider->facing_yaw, scale, raider->appearance.skin,
+            raider->humanoid.phase * 2.0f * PI,
+            raider->traversal != CC_TRAVERSAL_IDLE, NULL);
+        return;
+    }
+    DrawContactShadow((Vector3){ground.x, ground.y + 0.008f, ground.z},
+                      0.58f * scale, 0.46f * scale, raider->facing_yaw,
+                      (Color){2, 7, 10, 104});
+    DrawPosedCreatureSkin(creature, CC_CREATURE_GOBLIN_RAIDER, ground,
+                          raider->facing_yaw, scale, raider->appearance.skin);
+}
+
 static void DrawCourseRaider(const CcLocalAgent *raider)
 {
     if (raider == NULL) return;
     DrawCombatFootprint(raider, WORLD_DANGER);
     if (CcLocalAgentVisualFamily(raider) == CC_LOCAL_ACTOR_VISUAL_GOBLIN) {
-        bool moving = raider->traversal != CC_TRAVERSAL_IDLE;
-        (void)DrawCreatureGait3D(CC_CREATURE_GOBLIN_RAIDER,
-                                 CC_CREATURE_POSE_IDLE,
-                                 CcLocalAgentVisualGroundContact(raider),
-                                 raider->facing_yaw,
-                                 CcLocalAgentVisualScale(raider),
-                                 raider->appearance.skin,
-                                 (float)GetTime() * 3.2f, moving, NULL);
+        DrawGoblinRaider(raider);
     } else {
         DrawRobotShell(raider);
         DrawCombatSword(raider);

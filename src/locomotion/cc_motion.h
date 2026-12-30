@@ -24,6 +24,7 @@ typedef enum CcMotionClipId {
     CC_MOTION_CLIP_GET_UP_PRONE,
     CC_MOTION_CLIP_GET_UP_LEFT,
     CC_MOTION_CLIP_GET_UP_RIGHT,
+    CC_MOTION_CLIP_STRIKE_TELEGRAPHED,
     CC_MOTION_CLIP_COUNT
 } CcMotionClipId;
 
@@ -73,6 +74,17 @@ typedef struct CcMotionClip {
     bool loop;
 } CcMotionClip;
 
+/* Blend weights for one instant of a strike. Every consumer (arms, spine,
+   blade, trail) reads these, so the picture cannot drift off the contact
+   marker. */
+typedef struct CcMotionStrikeSample {
+    float chamber;
+    float drive;
+    float recover;
+    float torso;
+    float impact_weight;
+} CcMotionStrikeSample;
+
 typedef struct CcMotionPlayer {
     const CcMotionClip *clip;
     float time;
@@ -121,6 +133,8 @@ uint32_t CcMotionPlayerConsumeMarkers(CcMotionPlayer *player);
 bool CcMotionClipSampleLocalPose(const CcMotionClip *clip, float time,
                                  CcMotionTransform *result,
                                  int32_t result_capacity);
+bool CcMotionClipSampleStrike(CcMotionClipId id, float time,
+                              CcMotionStrikeSample *result);
 bool CcMotionClipSampleMantle(float phase, CcMotionMantleSample *result);
 
 #endif

@@ -3,6 +3,7 @@
 #include "locomotion/cc_quadruped.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -208,6 +209,42 @@ static void TestRejects(void)
            "an unknown body plan is rejected");
 }
 
+static void TestRetarget(void)
+{
+    CcHumanoidPose rest;
+    EXPECT(Resolve(CC_BIPED_BODY_GOBLIN, 0.0f, 0.0f, (CcLimbVec3){0}, 0.0f,
+                   1.0f, &rest), "goblin rest pose failed");
+    CcHumanoidPose source;
+    CcLimbVec3 origin = {3.0f, 1.0f, -2.0f};
+    /* The same body, twice the size, turned and moved. */
+    EXPECT(Resolve(CC_BIPED_BODY_GOBLIN, 0.3f, 1.0f, origin, 0.8f, 1.0f,
+                   &source), "goblin walk pose failed");
+    CcHumanoidPose world = source;
+    CcLimbVec3 *from = (CcLimbVec3 *)(void *)&source;
+    CcLimbVec3 *to = (CcLimbVec3 *)(void *)&world;
+    size_t points = offsetof(CcHumanoidPose, pelvis_yaw) / sizeof(CcLimbVec3);
+    for (size_t i = 0; i < points; ++i) {
+        float x = from[i].x * 2.0f;
+        float z = from[i].z * 2.0f;
+        to[i] = (CcLimbVec3){
+            origin.x + x * cosf(0.8f) + z * sinf(0.8f),
+            origin.y + from[i].y * 2.0f,
+            origin.z - x * sinf(0.8f) + z * cosf(0.8f)};
+    }
+    CcHumanoidPose fitted;
+    EXPECT(CcHumanoidPoseRetarget(&world, &rest, origin, 0.8f, &fitted),
+           "retarget rejected a valid pose");
+    EXPECT(Distance(fitted.pelvis, source.pelvis) < 0.02f &&
+           Distance(fitted.hand[1], source.hand[1]) < 0.06f &&
+           Distance(fitted.toe[0], source.toe[0]) < 0.06f,
+           "retarget changed the pose while changing the size");
+    EXPECT(fabsf(Distance(fitted.shoulder[1], fitted.elbow[1]) -
+                 Distance(rest.shoulder[1], rest.elbow[1])) < 0.001f,
+           "retarget stretched an arm");
+    EXPECT(!CcHumanoidPoseRetarget(NULL, &rest, origin, 0.0f, &fitted),
+           "retarget accepted a missing source");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--print-bind") == 0) {
@@ -219,6 +256,7 @@ int main(int argc, char **argv)
     TestModelSpace();
     TestWalk();
     TestRejects();
+    TestRetarget();
     if (failures != 0) return 1;
     (void)puts("character skin contract passed");
     return 0;

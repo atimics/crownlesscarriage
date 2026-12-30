@@ -306,3 +306,66 @@ bool CcHumanoidPoseFromBipedRig(const CcCreatureRigPose *rig,
     }
     return true;
 }
+
+static float Span(CcLimbVec3 a, CcLimbVec3 b)
+{
+    CcLimbVec3 offset = Subtract(b, a);
+    return sqrtf(Dot(offset, offset));
+}
+
+/* The child joint: source direction, rest length. */
+static CcLimbVec3 Follow(CcLimbVec3 parent, CcLimbVec3 source_parent,
+                         CcLimbVec3 source_child, CcLimbVec3 rest_parent,
+                         CcLimbVec3 rest_child, float yaw)
+{
+    CcLimbVec3 rest = Subtract(rest_child, rest_parent);
+    CcLimbVec3 direction = NormalizeOr(
+        LocalDirection(Subtract(source_child, source_parent), yaw),
+        NormalizeOr(rest, (CcLimbVec3){0.0f, 1.0f, 0.0f}));
+    return Add(parent, Scale(direction, Span(rest_parent, rest_child)));
+}
+
+bool CcHumanoidPoseRetarget(const CcHumanoidPose *source,
+                            const CcHumanoidPose *rest, CcLimbVec3 origin,
+                            float yaw, CcHumanoidPose *result)
+{
+    if (result == NULL) return false;
+    (void)memset(result, 0, sizeof(*result));
+    if (source == NULL || rest == NULL || !isfinite(yaw) || !Finite(origin)) {
+        return false;
+    }
+    float source_leg = Span(source->hip[0], source->knee[0]) +
+                       Span(source->knee[0], source->ankle[0]);
+    float rest_leg = Span(rest->hip[0], rest->knee[0]) +
+                     Span(rest->knee[0], rest->ankle[0]);
+    if (!isfinite(source_leg) || source_leg < 0.05f || rest_leg < 0.05f) {
+        return false;
+    }
+    result->pelvis = LocalPoint(source->pelvis, origin, yaw,
+                                rest_leg / source_leg);
+#define FOLLOW(parent, child) \
+    result->child = Follow(result->parent, source->parent, source->child, \
+                           rest->parent, rest->child, yaw)
+    FOLLOW(pelvis, spine);
+    FOLLOW(spine, chest);
+    FOLLOW(chest, neck);
+    FOLLOW(neck, head);
+    for (int32_t side = 0; side < 2; ++side) {
+        FOLLOW(pelvis, hip[side]);
+        FOLLOW(hip[side], knee[side]);
+        FOLLOW(knee[side], ankle[side]);
+        FOLLOW(ankle[side], heel[side]);
+        FOLLOW(ankle[side], ball[side]);
+        FOLLOW(ankle[side], toe[side]);
+        FOLLOW(chest, shoulder[side]);
+        FOLLOW(shoulder[side], elbow[side]);
+        FOLLOW(elbow[side], hand[side]);
+    }
+#undef FOLLOW
+    for (int32_t side = 0; side < 2; ++side) {
+        if (!Finite(result->toe[side]) || !Finite(result->hand[side])) {
+            return false;
+        }
+    }
+    return Finite(result->pelvis) && Finite(result->head);
+}
