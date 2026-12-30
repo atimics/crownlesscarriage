@@ -58,11 +58,40 @@ static float MaximumPosePointStep(const CcHumanoidPose *a,
     return result;
 }
 
+/* Contact has to land while the blade is still travelling, and a light cut
+   has to land fast enough to feel like the player's own input. */
+static void TestStrikeTiming(void)
+{
+    static const CcMotionClipId strikes[] = {
+        CC_MOTION_CLIP_STRIKE_CUT, CC_MOTION_CLIP_STRIKE_HEAVY,
+        CC_MOTION_CLIP_STRIKE_SWEEP, CC_MOTION_CLIP_STRIKE_TELEGRAPHED};
+    float contact[4] = {0};
+    for (int32_t i = 0; i < 4; ++i) {
+        const CcMotionClip *clip = CcMotionClipGet(strikes[i]);
+        for (int32_t marker = 0; marker < clip->marker_count; ++marker) {
+            if ((clip->markers[marker].events &
+                 CC_MOTION_MARKER_WEAPON_IMPACT) != 0) {
+                contact[i] = clip->markers[marker].time;
+            }
+        }
+        CcMotionStrikeSample sample;
+        Require(CcMotionClipSampleStrike(strikes[i], contact[i], &sample) &&
+                sample.chamber > 0.99f && sample.recover < 0.01f &&
+                sample.drive > 0.4f && sample.drive < 0.9f,
+                "strike contact did not fall inside its swing");
+    }
+    Require(contact[0] <= 0.26f, "the light cut lands too late to feel direct");
+    Require(contact[3] >= 0.45f, "a raider's swing cannot be read and blocked");
+    CcMotionStrikeSample none;
+    Require(!CcMotionClipSampleStrike(CC_MOTION_CLIP_WALK, 0.1f, &none),
+            "a walk reported strike weights");
+}
+
 static void TestMotionTimeline(void)
 {
     CcMotionPlayer player;
     CcMotionPlayerInit(&player, CC_MOTION_CLIP_STRIKE_CUT);
-    CcMotionPlayerAdvance(&player, 0.50f);
+    CcMotionPlayerAdvance(&player, 0.16f);
     Require(CcMotionPlayerConsumeMarkers(&player) == 0,
             "strike emitted a gameplay marker during anticipation");
     CcMotionPlayerAdvance(&player, 0.12f);
@@ -429,6 +458,7 @@ static void TestWalkArmFollowThrough(void)
 
 int main(void)
 {
+    TestStrikeTiming();
     TestMotionTimeline();
     TestLocalClipSampling();
     TestHighMantlePerformance();

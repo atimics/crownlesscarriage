@@ -25,34 +25,45 @@ static const CcMotionClip CLIPS[CC_MOTION_CLIP_COUNT] = {
     },
     [CC_MOTION_CLIP_STRIKE_CUT] = {
         .id = CC_MOTION_CLIP_STRIKE_CUT, .name = "strike.cut",
-        .duration = 1.20f,
+        .duration = 0.62f,
         .markers = {
-            {.time = 0.52f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
-            {.time = 0.61f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
-            {.time = 0.72f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
-            {.time = 0.94f, .events = CC_MOTION_MARKER_RECOVERY},
+            {.time = 0.18f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
+            {.time = 0.24f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
+            {.time = 0.33f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
+            {.time = 0.42f, .events = CC_MOTION_MARKER_RECOVERY},
         },
         .marker_count = 4
     },
     [CC_MOTION_CLIP_STRIKE_HEAVY] = {
         .id = CC_MOTION_CLIP_STRIKE_HEAVY, .name = "strike.heavy",
-        .duration = 1.20f,
+        .duration = 0.98f,
         .markers = {
-            {.time = 0.54f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
-            {.time = 0.61f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
-            {.time = 0.75f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
-            {.time = 0.98f, .events = CC_MOTION_MARKER_RECOVERY},
+            {.time = 0.41f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
+            {.time = 0.47f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
+            {.time = 0.58f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
+            {.time = 0.72f, .events = CC_MOTION_MARKER_RECOVERY},
         },
         .marker_count = 4
     },
     [CC_MOTION_CLIP_STRIKE_SWEEP] = {
         .id = CC_MOTION_CLIP_STRIKE_SWEEP, .name = "strike.sweep",
-        .duration = 1.20f,
+        .duration = 0.82f,
         .markers = {
-            {.time = 0.49f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
-            {.time = 0.61f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
-            {.time = 0.77f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
-            {.time = 0.96f, .events = CC_MOTION_MARKER_RECOVERY},
+            {.time = 0.29f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
+            {.time = 0.35f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
+            {.time = 0.47f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
+            {.time = 0.60f, .events = CC_MOTION_MARKER_RECOVERY},
+        },
+        .marker_count = 4
+    },
+    [CC_MOTION_CLIP_STRIKE_TELEGRAPHED] = {
+        .id = CC_MOTION_CLIP_STRIKE_TELEGRAPHED, .name = "strike.telegraphed",
+        .duration = 1.10f,
+        .markers = {
+            {.time = 0.47f, .events = CC_MOTION_MARKER_WEAPON_ACTIVE},
+            {.time = 0.54f, .events = CC_MOTION_MARKER_WEAPON_IMPACT},
+            {.time = 0.65f, .events = CC_MOTION_MARKER_WEAPON_INACTIVE},
+            {.time = 0.82f, .events = CC_MOTION_MARKER_RECOVERY},
         },
         .marker_count = 4
     },
@@ -122,6 +133,59 @@ static const CcMotionClip CLIPS[CC_MOTION_CLIP_COUNT] = {
 static float Clamp(float value, float minimum, float maximum)
 {
     return fmaxf(minimum, fminf(value, maximum));
+}
+
+/* Seconds. The wind-up holds between chamber_end and drive_start, and the
+   contact marker falls mid-drive, where the blade is fastest and points at
+   the target. A later marker would test a blade that has already gone by. */
+typedef struct StrikeTiming {
+    float chamber_end;
+    float drive_start;
+    float drive_end;
+    float recover_start;
+    /* Brings the blade tip's speed at contact back to about 4.3 m/s, the
+       speed damage is balanced on. A faster swing must not hit harder. */
+    float impact_weight;
+} StrikeTiming;
+
+static const StrikeTiming *StrikeTimingFor(CcMotionClipId id)
+{
+    static const StrikeTiming cut = {0.13f, 0.14f, 0.30f, 0.36f, 0.167f};
+    static const StrikeTiming heavy = {0.30f, 0.35f, 0.54f, 0.62f, 0.214f};
+    static const StrikeTiming sweep = {0.22f, 0.24f, 0.44f, 0.50f, 0.072f};
+    /* Raiders wind up long enough to be read and blocked. */
+    static const StrikeTiming telegraphed = {0.34f, 0.42f, 0.62f, 0.70f, 0.205f};
+    switch (id) {
+        case CC_MOTION_CLIP_STRIKE_CUT: return &cut;
+        case CC_MOTION_CLIP_STRIKE_HEAVY: return &heavy;
+        case CC_MOTION_CLIP_STRIKE_SWEEP: return &sweep;
+        case CC_MOTION_CLIP_STRIKE_TELEGRAPHED: return &telegraphed;
+        default: return NULL;
+    }
+}
+
+static float Ease(float amount)
+{
+    amount = Clamp(amount, 0.0f, 1.0f);
+    return amount * amount * (3.0f - 2.0f * amount);
+}
+
+bool CcMotionClipSampleStrike(CcMotionClipId id, float time,
+                              CcMotionStrikeSample *result)
+{
+    if (result == NULL) return false;
+    *result = (CcMotionStrikeSample){0};
+    const StrikeTiming *timing = StrikeTimingFor(id);
+    if (timing == NULL || !isfinite(time)) return false;
+    float duration = CLIPS[id].duration;
+    result->chamber = Ease(time / timing->chamber_end);
+    result->drive = Ease((time - timing->drive_start) /
+                         (timing->drive_end - timing->drive_start));
+    result->recover = Ease((time - timing->recover_start) /
+                           (duration - timing->recover_start));
+    result->impact_weight = timing->impact_weight;
+    result->torso = result->drive * (1.0f - result->recover);
+    return true;
 }
 
 const CcMotionClip *CcMotionClipGet(CcMotionClipId id)

@@ -41,6 +41,19 @@ static bool CcCaptureBeforeFrame(const CcCaptureRequest *request,
                                view, return_view, message,
                                message_size);
         }
+    } else if (request->capture_mine_fight) {
+        /* The real fight loop at half speed: two ticks a frame. */
+        for (int32_t step = 0; step < 2 && state->capture_frames >= 2; ++step) {
+            if (local->agent.combat.target_index < 0) {
+                for (int32_t i = 0; i < CC_LOCAL_RAIDER_COUNT; ++i) {
+                    if (CcLocalCourseSelectPlayerTarget(
+                            &local->course, &local->agent, i)) break;
+                }
+            }
+            CcLocalAgentUpdate(&local->agent, 1.0f / 60.0f, false);
+            CcLocalCourseUpdate(&local->course, &local->agent, sim,
+                                1.0f / 60.0f);
+        }
     } else if (request->capture_action_reel) {
         for (int32_t step = 0; step < 4 && !state->action_reel.complete; ++step) {
             UpdateActionReel(local, &state->action_reel, message,
@@ -48,7 +61,7 @@ static bool CcCaptureBeforeFrame(const CcCaptureRequest *request,
         }
     }
     return request->capture_walk_cycle || request->capture_gameplay_reel ||
-    request->capture_action_reel;
+    request->capture_action_reel || request->capture_mine_fight;
 }
 
 static bool CcCaptureAfterFrame(const CcCaptureRequest *request,
@@ -72,6 +85,15 @@ static bool CcCaptureAfterFrame(const CcCaptureRequest *request,
         take_screenshot(frame_path);
         state->action_reel.captured_frames += 1;
         if (state->action_reel.complete) return true;
+    } else if (request->capture_mine_fight) {
+        state->capture_frames += 1;
+        if (state->capture_frames <= 2) return false;
+        int32_t fight_frame = state->capture_frames - 3;
+        char frame_path[768];
+        (void)snprintf(frame_path, sizeof(frame_path), "%s-%03d.png",
+                       request->capture_path, fight_frame);
+        take_screenshot(frame_path);
+        if (fight_frame >= 239) return true;
     } else if (request->capture_walk_cycle) {
         state->capture_frames += 1;
         if (state->capture_frames <= 2) return false;

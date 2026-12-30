@@ -77,12 +77,26 @@ static void MineBox(float x,float y,float z,float w,float h,float d,Color color)
 {
     DrawCube((Vector3){x,y,z},w,h,d,color);
 }
-Camera3D CcLocalMineCombatCamera(const CcLocalAgent *agent,
-                                const CcLocalCourse *course,int32_t facing)
+/* A mine fight keeps one still, raised shot of the ground it is fought on.
+   A shoulder camera puts the hero's back in front of half-size goblins. */
+static Camera3D MineFightShot(const CcLocalAgent *agent,
+                              const CcLocalCourse *course,int32_t art_height)
 {
-    Camera3D base=MineCombatBaseCamera(agent->position,facing);
-    return CcLocalCombatCameraInternal(base,agent,course,(float)GetTime(),
-                                       false,CC_LOCAL_ART_HEIGHT);
+    Vector3 ground=course->combat_origin_valid?course->combat_origin:
+                                               agent->position;
+    /* Look across the line between the sides, so neither hides the other. */
+    Vector3 across=Vector3Subtract(course->raider_entry[0],ground);
+    across.z+=(course->raider_entry[1].z-course->raider_entry[0].z)*.5f;
+    int32_t facing=fabsf(across.x)>=fabsf(across.z)?2:1;
+    Camera3D shot=MineCombatBaseCamera(ground,facing);
+    if(course->alarm_active)
+        shot=CombatCameraKick(shot,agent,course,(float)GetTime());
+    return SnapCameraToArtPixels(shot,art_height);
+}
+Camera3D CcLocalMineCombatCamera(const CcLocalAgent *agent,
+                                const CcLocalCourse *course)
+{
+    return MineFightShot(agent,course,CC_LOCAL_ART_HEIGHT);
 }
 void CcLocalDrawMine3D(const CcSim *sim,const CcLocalAgent *agent,
                        const CcLocalCourse *course,int32_t facing,
@@ -92,9 +106,8 @@ void CcLocalDrawMine3D(const CcSim *sim,const CcLocalAgent *agent,
     bool underground=sim->mine.phase==CC_MINE_LEVEL;
     bool combat=sim->mine.contest_active && course!=NULL && course->mine_encounter;
     Camera3D base=CcLocalMineCamera(sim,facing);
-    Camera3D camera=combat?CcLocalCombatCameraInternal(
-        MineCombatBaseCamera(agent->position,facing),agent,course,(float)GetTime(),
-        true,target.texture.height):base;
+    Camera3D camera=combat?
+        MineFightShot(agent,course,target.texture.height):base;
     RememberPresentedCamera(CC_LOCAL_SCENE_MINE,camera,agent,
                             target.texture.width,target.texture.height);
     ArtComposition art=ROAD_ART_COMPOSITION;
@@ -148,8 +161,16 @@ void CcLocalDrawMine3D(const CcSim *sim,const CcLocalAgent *agent,
         }
         int32_t source_crates=CcMineSourceUsed(sim);
         if(source_crates>3) source_crates=3;
+        /* The haulers shove the load to the wall before they fight, so nobody
+           stands inside it. */
+        float crate_row=16.0f;
+        if(combat) {
+            int32_t row=16;
+            while(CcMineWalkable(sim,CC_MINE_LEVEL,26,row-1)) --row;
+            crate_row=(float)row-.1f;
+        }
         for(int i=0;i<source_crates;++i)
-            MineBox(25.4f+(float)i*.6f,.31f,16,.55f,.62f,.72f,
+            MineBox(25.4f+(float)i*.6f,.31f,crate_row,.55f,.62f,.72f,
                 (Color){151,91,47,255});
         /* The offer and combat use the same saved group identity, appearance,
            and source positions. */

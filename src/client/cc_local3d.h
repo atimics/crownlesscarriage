@@ -795,7 +795,7 @@ bool CcLocalMineWallSpanInternal(const CcSim *sim, int32_t x, int32_t y,
                                  bool combat, float *base, float *top);
 Camera3D CcLocalMineCamera(const CcSim *sim, int32_t facing);
 Camera3D CcLocalMineCombatCamera(const CcLocalAgent *agent,
-                                const CcLocalCourse *course,int32_t facing);
+                                const CcLocalCourse *course);
 Vector2 CcLocalMineHaulerPosition(const CcSim *sim, int32_t index);
 void CcLocalDrawMine3D(const CcSim *sim, const CcLocalAgent *agent,
                        const CcLocalCourse *course, int32_t facing,

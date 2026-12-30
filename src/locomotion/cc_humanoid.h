@@ -59,7 +59,8 @@ typedef enum CcHumanoidAction {
 typedef enum CcHumanoidStrikeStyle {
     CC_HUMANOID_STRIKE_CUT,
     CC_HUMANOID_STRIKE_HEAVY,
-    CC_HUMANOID_STRIKE_SWEEP
+    CC_HUMANOID_STRIKE_SWEEP,
+    CC_HUMANOID_STRIKE_TELEGRAPHED
 } CcHumanoidStrikeStyle;
 
 
@@ -252,6 +253,8 @@ void CcHumanoidGaitResolvePose(CcHumanoidGait *gait,
                                CcLimbVec3 body_position, float body_yaw);
 void CcHumanoidGaitSetGuarded(CcHumanoidGait *gait, bool guarded);
 bool CcHumanoidGaitBeginStrike(CcHumanoidGait *gait, int32_t striking_arm);
+/* Drop a strike that has not landed yet. Returns false once it has. */
+bool CcHumanoidGaitInterruptStrike(CcHumanoidGait *gait);
 void CcHumanoidGaitSetStrikeStyle(CcHumanoidGait *gait,
                                   CcHumanoidStrikeStyle style);
 bool CcHumanoidGaitBeginJump(CcHumanoidGait *gait);

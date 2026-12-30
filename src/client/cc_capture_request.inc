@@ -80,6 +80,7 @@ typedef struct CcCaptureRequest {
     bool capture_mine_level;
     bool capture_mine_offer;
     bool capture_mine_contest;
+    bool capture_mine_fight;
     bool capture_mine_road;
     bool capture_mine_road_reverse;
     bool capture_underroad;
@@ -423,7 +424,9 @@ static bool CcCaptureRequestParse(int argc, char **argv, CcCaptureRequest *reque
     request->capture_mine_yard = argc >= 2 && strcmp(argv[1],"--capture-mine-yard") == 0;
     request->capture_mine_menu = argc >= 2 && strcmp(argv[1],"--capture-mine-menu") == 0;
     request->capture_mine_offer=argc>=2&&strcmp(argv[1],"--capture-mine-offer")==0;
-    request->capture_mine_contest=argc>=2&&strcmp(argv[1],"--capture-mine-contest")==0;
+    request->capture_mine_fight=argc>=2&&strcmp(argv[1],"--capture-mine-fight")==0;
+    request->capture_mine_contest=request->capture_mine_fight||
+        (argc>=2&&strcmp(argv[1],"--capture-mine-contest")==0);
     request->capture_mine_road=argc>=2&&
         strcmp(argv[1],"--capture-mine-road-forward")==0;
     request->capture_mine_road_reverse=argc>=2&&

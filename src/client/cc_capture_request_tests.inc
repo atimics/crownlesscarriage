@@ -277,6 +277,10 @@ static int RunCapturePresentationRegression(void)
     if(!CcCaptureRequestParse(3,mine_contest,&request)||
        !request.capture_mine_contest||!request.capture_mine_level||!request.capture)
         return ClientRegressionFailure("Mine contest capture must stage local combat.");
+    char *mine_fight[]={"crownless","--capture-mine-fight","fight"};
+    if(!CcCaptureRequestParse(3,mine_fight,&request)||
+       !request.capture_mine_fight||!request.capture_mine_contest||!request.capture)
+        return ClientRegressionFailure("Mine fight capture must run the staged combat.");
     char *mine_road_forward[]={"crownless","--capture-mine-road-forward","forward.png"};
     if(!CcCaptureRequestParse(3,mine_road_forward,&request)||
        !request.capture_mine_road||request.capture_mine_road_reverse||

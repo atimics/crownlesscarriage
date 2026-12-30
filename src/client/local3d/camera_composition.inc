@@ -1784,6 +1784,25 @@ static bool CombatCameraSubjectsNeedReframe(const CcLocalAgent *player,
 }
 
 
+/* The hero's own landed blow kicks the camera as well as a blow taken. */
+static Camera3D CombatCameraKick(Camera3D camera, const CcLocalAgent *player,
+                                 const CcLocalCourse *course, float clock)
+{
+    float kick = player->combat.hit_flash_seconds;
+    if (course->last_attacker_team == CC_COMBAT_PLAYER &&
+        course->last_outcome != CC_COMBAT_OUTCOME_NONE &&
+        course->last_outcome != CC_COMBAT_OUTCOME_MISS) {
+        kick = fmaxf(kick, course->combat_event_seconds - 0.62f);
+    }
+    if (!CcClientHitEffectVisible(reduced_motion_enabled, kick)) return camera;
+    float shake = fminf(0.055f, kick * 8.0f * 0.055f);
+    camera.target.x += sinf(clock * 71.0f) * shake;
+    camera.target.y += cosf(clock * 59.0f) * shake * 0.45f;
+    camera.position.x += sinf(clock * 71.0f) * shake;
+    camera.position.y += cosf(clock * 59.0f) * shake * 0.45f;
+    return camera;
+}
+
 Camera3D CcLocalCombatCameraInternal(Camera3D base,
                                      const CcLocalAgent *player,
                                      const CcLocalCourse *course,
@@ -1902,15 +1921,7 @@ Camera3D CcLocalCombatCameraInternal(Camera3D base,
                                  combat_camera_rig.displayed_offset);
     camera.fovy = combat_camera_rig.displayed_fovy;
     camera.projection = CAMERA_PERSPECTIVE;
-    if (active && CcClientHitEffectVisible(
-            reduced_motion_enabled, player->combat.hit_flash_seconds)) {
-        float pulse = player->combat.hit_flash_seconds * 8.0f;
-        float shake = fminf(0.055f, pulse * 0.055f);
-        camera.target.x += sinf(clock * 71.0f) * shake;
-        camera.target.y += cosf(clock * 59.0f) * shake * 0.45f;
-        camera.position.x += sinf(clock * 71.0f) * shake;
-        camera.position.y += cosf(clock * 59.0f) * shake * 0.45f;
-    }
+    if (active) camera = CombatCameraKick(camera, player, course, clock);
     return SnapCameraToArtPixels(camera, art_height);
 }
 

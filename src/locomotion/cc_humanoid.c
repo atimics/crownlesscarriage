@@ -138,6 +138,9 @@ static CcMotionClipId MotionClipForAction(const CcHumanoidGait *gait,
             if (gait->strike_style == CC_HUMANOID_STRIKE_SWEEP) {
                 return CC_MOTION_CLIP_STRIKE_SWEEP;
             }
+            if (gait->strike_style == CC_HUMANOID_STRIKE_TELEGRAPHED) {
+                return CC_MOTION_CLIP_STRIKE_TELEGRAPHED;
+            }
             return CC_MOTION_CLIP_STRIKE_CUT;
         case CC_HUMANOID_ACTION_CLAMBER:
             return CC_MOTION_CLIP_CLIMB;
@@ -1842,10 +1845,12 @@ static CcLimbVec3 CombatHandTarget(const CcHumanoidGait *gait, int32_t arm,
                               target_up, target_forward);
     }
 
-    float phase = CcMotionPlayerNormalizedTime(&gait->motion);
-    float chamber = Smooth01(phase / 0.22f);
-    float drive = Smooth01((phase - 0.20f) / 0.40f);
-    float recover = Smooth01((phase - 0.58f) / 0.42f);
+    CcMotionStrikeSample strike;
+    (void)CcMotionClipSampleStrike(MotionClipForAction(gait, gait->action),
+                                   gait->motion.time, &strike);
+    float chamber = strike.chamber;
+    float drive = strike.drive;
+    float recover = strike.recover;
     float chamber_right = side * 0.28f;
     float chamber_up = 0.34f;
     float chamber_forward = -0.06f;
@@ -1900,7 +1905,10 @@ static void ResolveCombatArmPresentation(CcHumanoidGait *gait,
         CcLimbVec3 hand_step = Subtract(
             gait->pose.hand[arm], gait->previous_pose.hand[arm]);
         float hand_step_length = Length(hand_step);
-        float maximum_hand_step = 3.0f * gait->last_delta_time;
+        bool striking = gait->action == CC_HUMANOID_ACTION_STRIKE &&
+                        arm == gait->strike_side;
+        float maximum_hand_step = (striking ? 9.0f : 3.0f) *
+                                  gait->last_delta_time;
         if (hand_step_length > maximum_hand_step) {
             gait->pose.hand[arm] = Add(
                 gait->previous_pose.hand[arm],
@@ -1912,7 +1920,7 @@ static void ResolveCombatArmPresentation(CcHumanoidGait *gait,
         CcLimbVec3 transported_pole = TransportClimbPole(
             gait->pose.shoulder[arm], gait->pose.hand[arm],
             gait->previous_pose.elbow[arm], desired_pole,
-            6.0f * gait->last_delta_time);
+            (striking ? 10.0f : 6.0f) * gait->last_delta_time);
         CcLimbVec3 pole = NormalizeOr(
             Lerp(base_pole, transported_pole, weight), transported_pole);
         float elbow_flexion = 0.0f;
@@ -3087,12 +3095,21 @@ bool CcHumanoidGaitBeginStrike(CcHumanoidGait *gait, int32_t striking_arm)
     return true;
 }
 
+bool CcHumanoidGaitInterruptStrike(CcHumanoidGait *gait)
+{
+    if (gait == NULL || gait->action != CC_HUMANOID_ACTION_STRIKE ||
+        gait->strike_impact_emitted) return false;
+    gait->strike_impact_pending = false;
+    SetAction(gait, CC_HUMANOID_ACTION_LOCOMOTION);
+    return true;
+}
+
 void CcHumanoidGaitSetStrikeStyle(CcHumanoidGait *gait,
                                   CcHumanoidStrikeStyle style)
 {
     if (gait == NULL || gait->action != CC_HUMANOID_ACTION_STRIKE) return;
     if (style < CC_HUMANOID_STRIKE_CUT ||
-        style > CC_HUMANOID_STRIKE_SWEEP) {
+        style > CC_HUMANOID_STRIKE_TELEGRAPHED) {
         style = CC_HUMANOID_STRIKE_CUT;
     }
     gait->strike_style = style;
@@ -3505,10 +3522,13 @@ void CcHumanoidGaitAdvancePhysical(
         float target_left_flex = guard_left_flex;
         float target_right_flex = guard_right_flex;
         if (gait->action == CC_HUMANOID_ACTION_STRIKE) {
-            float phase = CcMotionPlayerNormalizedTime(&gait->motion);
-            float chamber = Smooth01(phase / 0.22f);
-            float drive = Smooth01((phase - 0.20f) / 0.40f);
-            float recover = Smooth01((phase - 0.58f) / 0.42f);
+            CcMotionStrikeSample strike;
+            (void)CcMotionClipSampleStrike(
+                MotionClipForAction(gait, gait->action), gait->motion.time,
+                &strike);
+            float chamber = strike.chamber;
+            float drive = strike.drive;
+            float recover = strike.recover;
             int32_t arm = gait->strike_side == 0 ? 0 : 1;
             float chamber_arm = gait->strike_style ==
                                 CC_HUMANOID_STRIKE_HEAVY ? -0.28f : 0.18f;
@@ -3553,12 +3573,13 @@ void CcHumanoidGaitAdvancePhysical(
                     target_left_flex = support_flex;
                 }
             }
-            float torso_drive = sinf(Smooth01((phase - 0.08f) / 0.62f) *
-                                      CC_HUMANOID_PI);
+            /* Coil away from the target first, then throw through it. */
+            float torso_drive = strike.torso -
+                                0.45f * chamber * (1.0f - drive);
             float yaw_scale = gait->strike_style == CC_HUMANOID_STRIKE_SWEEP ?
-                              0.38f : 0.26f;
+                              0.52f : 0.40f;
             float pitch_scale = gait->strike_style ==
-                                CC_HUMANOID_STRIKE_HEAVY ? 0.17f : 0.10f;
+                                CC_HUMANOID_STRIKE_HEAVY ? 0.30f : 0.16f;
             action_spine_yaw = (arm == 0 ? -1.0f : 1.0f) *
                                torso_drive * yaw_scale;
             action_spine_pitch = torso_drive * pitch_scale;
@@ -3588,8 +3609,8 @@ void CcHumanoidGaitAdvancePhysical(
     float impact_forward = Dot(gait->impact_direction, impact_forward_axis);
     float impact_side = Dot(gait->impact_direction, impact_right_axis);
     float impact = gait->impact_response;
-    action_spine_yaw += impact_side * impact * 0.18f;
-    action_spine_pitch += impact_forward * impact * 0.10f;
+    action_spine_yaw += impact_side * impact * 0.42f;
+    action_spine_pitch += impact_forward * impact * 0.30f;
     left_arm += impact * (0.12f - impact_side * 0.09f);
     right_arm += impact * (0.12f + impact_side * 0.09f);
     left_flex += impact * 0.16f;

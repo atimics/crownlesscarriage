@@ -70,6 +70,12 @@ typedef enum CcBipedBodyKind {
 
 const CcBipedBodyPlan *CcBipedBodyPlanFor(CcBipedBodyKind kind);
 
+/* Fit a world-space humanoid pose onto another body: every segment keeps its
+   direction and takes its length from rest, a pose in model space. */
+bool CcHumanoidPoseRetarget(const CcHumanoidPose *source,
+                            const CcHumanoidPose *rest, CcLimbVec3 origin,
+                            float yaw, CcHumanoidPose *result);
+
 /* Map a two-legged creature rig pose into a humanoid pose in model space:
    the origin moves to zero, the yaw turns to face +z, and the scale divides
    out, so the result matches the GLB bind pose units. Limb 0 is the .L

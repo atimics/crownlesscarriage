@@ -2953,6 +2953,23 @@ static CcBipedBodyKind BipedBodyForCreature(CcCreatureVariant variant)
         CC_BIPED_BODY_GOBLIN_CARRIER : CC_BIPED_BODY_GOBLIN;
 }
 
+static bool PoseHumanoidSkin(CreatureModelCache *creature,
+                             const CcHumanoidSkinPose *skin,
+                             CcCreatureVariant variant, bool controlled,
+                             bool moving)
+{
+    SkinnedCharacterPose pose = {.family = CC_SKELETON_HUMANOID};
+    for (int32_t bone = 0; bone < CC_HUMANOID_SKIN_BONE_COUNT; ++bone) {
+        const CcHumanoidSkinBonePose *target = &skin->bones[bone];
+        pose.bones[bone].head = FromLimbVector(target->head);
+        pose.bones[bone].rotation = (Quaternion){
+            target->world_rotation.x, target->world_rotation.y,
+            target->world_rotation.z, target->world_rotation.w,
+        };
+    }
+    return PoseSkinnedCharacter(creature, &pose, variant, controlled, moving);
+}
+
 /* Pose a two-legged creature skin from its creature rig. The rig is in world
    space; the skin is posed in model space and drawn at position, yaw and
    scale, like the quadrupeds. */
@@ -2972,17 +2989,8 @@ static bool PoseHumanoidCreature(CreatureModelCache *creature,
     }
     CcHumanoidSkinPose skin;
     CcHumanoidSkinPoseResolve(&body, &skin);
-    if (!skin.valid) return false;
-    SkinnedCharacterPose pose = {.family = CC_SKELETON_HUMANOID};
-    for (int32_t bone = 0; bone < CC_HUMANOID_SKIN_BONE_COUNT; ++bone) {
-        const CcHumanoidSkinBonePose *target = &skin.bones[bone];
-        pose.bones[bone].head = FromLimbVector(target->head);
-        pose.bones[bone].rotation = (Quaternion){
-            target->world_rotation.x, target->world_rotation.y,
-            target->world_rotation.z, target->world_rotation.w,
-        };
-    }
-    return PoseSkinnedCharacter(creature, &pose, variant, controlled, moving);
+    return skin.valid &&
+        PoseHumanoidSkin(creature, &skin, variant, controlled, moving);
 }
 
 static void DrawContactShadow(Vector3 center, float width, float depth,
@@ -3026,6 +3034,27 @@ static void DrawContactShadow(Vector3 center, float width, float depth,
         rlVertex3f(edge_a.x, edge_a.y, edge_a.z);
     }
     rlEnd();
+}
+
+static void DrawPosedCreatureSkin(CreatureModelCache *creature,
+                                  CcCreatureVariant variant, Vector3 position,
+                                  float yaw, float scale, Color primary)
+{
+    CreatureRenderPalette palette = CreaturePalette(variant, primary);
+    Color colors[CC_NPC_ARCHETYPE_MATERIAL_COUNT] = {
+        palette.skin, palette.secondary, palette.hide,
+        palette.cloth, palette.leather, palette.horn,
+        palette.metal, palette.accent, palette.eye,
+    };
+    SetIndexedPalette(colors, 0.54f, false, (Vector3){0}, false);
+    if (visual_style.npc_skinned_ready) {
+        float body_skin_remap = 0.0f;
+        SetShaderValue(visual_style.npc_skinned,
+                       visual_style.npc_skinned_body_skin_remap_location,
+                       &body_skin_remap, SHADER_UNIFORM_FLOAT);
+    }
+    DrawModelEx(creature->model, position, (Vector3){0.0f, 1.0f, 0.0f},
+                yaw * RAD2DEG, (Vector3){scale, scale, scale}, WHITE);
 }
 
 static bool DrawCreatureGait3D(CcCreatureVariant variant,
@@ -3099,22 +3128,8 @@ static bool DrawCreatureGait3D(CcCreatureVariant variant,
                                       controlled ? rig : NULL);
         }
         if (posed) {
-            Color colors[CC_NPC_ARCHETYPE_MATERIAL_COUNT] = {
-                palette.skin, palette.secondary, palette.hide,
-                palette.cloth, palette.leather, palette.horn,
-                palette.metal, palette.accent, palette.eye,
-            };
-            SetIndexedPalette(colors, 0.54f, false, (Vector3){0}, false);
-            if (visual_style.npc_skinned_ready) {
-                float body_skin_remap = 0.0f;
-                SetShaderValue(
-                    visual_style.npc_skinned,
-                    visual_style.npc_skinned_body_skin_remap_location,
-                    &body_skin_remap, SHADER_UNIFORM_FLOAT);
-            }
-            DrawModelEx(creature->model, position,
-                        (Vector3){0.0f, 1.0f, 0.0f}, yaw * RAD2DEG,
-                        (Vector3){scale, scale, scale}, WHITE);
+            DrawPosedCreatureSkin(creature, variant, position, yaw, scale,
+                                  primary);
             return true;
         }
     }
