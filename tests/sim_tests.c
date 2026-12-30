@@ -808,6 +808,27 @@ int main(void)
         &lodged, lodged.journey.route_id);
     CcCommand make_camp = {.kind = CC_COMMAND_MAKE_CAMP};
     CcCommand lodge = {.kind = CC_COMMAND_LODGE_ROAD_HOUSE};
+    static CcSim supped, night;
+    supped = realtime;
+    night = realtime;
+    supped.player.cargo[CC_GOOD_BREAD] = 0;
+    CcCommand supper = {.kind = CC_COMMAND_MAKE_CAMP,
+                        .amount = CC_CAMP_WITH_SUPPER};
+    CC_CHECK(!CcSimCampSupperAvailable(&supped));
+    CC_CHECK(!CcSimApply(&supped, &supper, error, sizeof(error)));
+    CC_CHECK(supped.horse_team[0].fatigue == stop_fatigue);
+    supped.player.cargo[CC_GOOD_BREAD] = 1;
+    CC_CHECK(CcSimApply(&supped, &supper, error, sizeof(error)));
+    CC_CHECK(supped.player.cargo[CC_GOOD_BREAD] == 0);
+    CC_CHECK(supped.horse_team[0].fatigue == stop_fatigue - 12);
+    CC_CHECK(CcSimApply(&night, &press_on, error, sizeof(error)));
+    CC_CHECK(night.current_day == camp_day &&
+             night.clock.minute_subticks == camp_clock);
+    CC_CHECK(night.horse_team[0].fatigue == stop_fatigue + 12);
+    CC_CHECK(night.carriage.condition < realtime.carriage.condition);
+    CC_CHECK(CcSimJourneyStop(&night) == CC_JOURNEY_STOP_NONE);
+    CC_CHECK(CcSimValidate(&supped, error, sizeof(error)));
+    CC_CHECK(CcSimValidate(&night, error, sizeof(error)));
     CC_CHECK(CcSimApply(&camped, &make_camp, error, sizeof(error)));
     CC_CHECK(CcSimApply(&lodged, &lodge, error, sizeof(error)));
     CC_CHECK(camped.current_day > camp_day ||

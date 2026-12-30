@@ -2546,6 +2546,10 @@ CcJourneyStopKind CcSimJourneyStop(const CcSim *sim);
 int32_t CcSimJourneyWatchNumber(const CcSim *sim);
 /* True once the afternoon watch has begun and the company is on the road:
    camping is a decision about the hour, not about a scheduled stop. */
+/* MAKE_CAMP amount: 0 is a plain camp, this one eats a loaf of bread. */
+#define CC_CAMP_WITH_SUPPER 1
+/* True when the company carries bread that no accepted delivery needs. */
+bool CcSimCampSupperAvailable(const CcSim *sim);
 bool CcSimJourneyCanCampOnRoad(const CcSim *sim);
 int32_t CcSimJourneyWatchCount(const CcSim *sim);
 const char *CcSimRoadHouseName(const CcSim *sim, CcId route_id);

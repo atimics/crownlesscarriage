@@ -1078,6 +1078,12 @@ async function main() {
               await mobile.waitForFunction(label =>
                 !Module.crownlessTouchFrame?.buttons.some(button => button.label === label),
               payment, {timeout:20000});
+            } else if (names.includes('1  Make camp')) {
+              await mobile.screenshot({path:path.join(output, 'mobile-night-stop.png')});
+              await controls.button('1  Make camp').tap();
+              await mobile.waitForFunction(() =>
+                !Module.crownlessTouchFrame?.buttons.some(button => button.label === '1  Make camp'),
+              undefined, {timeout:20000});
             } else if (names.includes('Travel on')) {
               roadJourney.roadsideStops++;
               await controls.button('Travel on').tap();

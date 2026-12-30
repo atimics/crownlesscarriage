@@ -34,6 +34,7 @@ typedef struct CcCaptureRequest {
     bool capture_gameplay_reel;
     bool capture_encounter;
     bool capture_spoils;
+    bool capture_night;
     bool capture_witness;
     bool capture_character;
     bool capture_storybook;
@@ -178,9 +179,12 @@ static bool CcCaptureRequestParse(int argc, char **argv, CcCaptureRequest *reque
         strcmp(argv[1], "--capture-action-reel") == 0;
     request->capture_gameplay_reel = argc >= 2 &&
         strcmp(argv[1], "--capture-gameplay-reel") == 0;
+    request->capture_night = argc >= 2 &&
+        strcmp(argv[1], "--capture-night") == 0;
     request->capture_spoils = argc >= 2 &&
         strcmp(argv[1], "--capture-spoils") == 0;
-    request->capture_encounter = request->capture_spoils || (argc >= 2 &&
+    request->capture_encounter = request->capture_spoils ||
+        request->capture_night || (argc >= 2 &&
         strcmp(argv[1], "--capture-encounter") == 0);
     request->capture_witness = argc >= 2 &&
         strcmp(argv[1], "--capture-witness") == 0;

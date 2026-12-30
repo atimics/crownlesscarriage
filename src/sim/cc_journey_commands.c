@@ -209,6 +209,18 @@ static bool ApplyRoadSiteStop(CcSim *sim, const CcCommand *command,
     return true;
 }
 
+bool CcSimCampSupperAvailable(const CcSim *sim)
+{
+    if (sim == NULL) return false;
+    int32_t promised = 0;
+    const CcSituation *accepted = CcSimAcceptedSituation(sim);
+    if (accepted != NULL && accepted->good == CC_GOOD_BREAD &&
+        (accepted->kind == CC_SITUATION_RELIEF_DELIVERY ||
+         accepted->kind == CC_SITUATION_BLACK_MARKET_DELIVERY))
+        promised = accepted->quantity - accepted->progress;
+    return sim->player.cargo[CC_GOOD_BREAD] > promised;
+}
+
 bool CcSimJourneyCanCampOnRoad(const CcSim *sim)
 {
     return sim != NULL && sim->journey.active &&
@@ -264,14 +276,38 @@ static bool ApplyJourneyStopAction(CcSim *sim, const CcCommand *command,
         (void)snprintf(
             text, sizeof(text),
             "The company presses through the midday stop. The team tires and the road grows harder to read.");
+    } else if (command->kind == CC_COMMAND_PRESS_ON && overnight) {
+        /* Always refused before, so no older journal holds one. */
+        for (int32_t i = 0; i < CcSimHorseTeamCount(sim); ++i) {
+            sim->horse_team[i].fatigue = ClampI32(
+                sim->horse_team[i].fatigue + 12, 0, 100);
+        }
+        sim->carriage.condition = ClampI32(
+            sim->carriage.condition - 4, 0, 100);
+        sim->journey.danger = ClampI32(sim->journey.danger + 8, 0, 95);
+        magnitude = 8;
+        (void)snprintf(
+            text, sizeof(text),
+            "The company lights its lanterns and drives through the night. The team tires and the wheels find every rut.");
     } else if (command->kind == CC_COMMAND_MAKE_CAMP && (overnight || road_camp)) {
+        bool supper = command->amount == CC_CAMP_WITH_SUPPER;
+        if (supper && !CcSimCampSupperAvailable(sim)) {
+            SetError(error, error_capacity,
+                     "The company has no bread to spare for supper.");
+            return false;
+        }
+        if (supper) sim->player.cargo[CC_GOOD_BREAD] -= 1;
         int32_t hunger_recovery = sim->schema_version >= 101U ? 8 : 5;
-        RecoverJourneyTeam(sim, 8, hunger_recovery);
+        RecoverJourneyTeam(sim, supper ? 12 : 8, hunger_recovery);
         sim->journey.danger = ClampI32(sim->journey.danger + 3, 0, 95);
         CcJourneyAdvanceRestWatch(sim);
         event_kind = CC_EVENT_JOURNEY_CAMP;
         magnitude = 3;
-        if (sim->schema_version >= 101U) {
+        if (supper) {
+            (void)snprintf(
+                text, sizeof(text),
+                "The company makes camp and shares hot bread by the fire. Everyone sleeps well and keeps watch until morning.");
+        } else if (sim->schema_version >= 101U) {
             (void)snprintf(
                 text, sizeof(text),
                 "The company makes camp; the team grazes by lantern light and keeps watch until morning.");

@@ -3091,6 +3091,13 @@ static bool AdvanceStorybookTravel(CcJournal *journal, CcSim *sim,
     bool resolved = sim->journey.ambush_resolved;
     for (int32_t tick = 0; tick < ticks; ++tick) {
         if (sim->journey.phase == CC_JOURNEY_PHASE_RESTING) {
+            /* The night is the player's choice. See cc_night_stop.inc. */
+            if (CcSimJourneyStop(sim) == CC_JOURNEY_STOP_OVERNIGHT) {
+                local->travel_fast_forward = false;
+                local->convoy.runtime_tick_accumulator = 0.0f;
+                local->world_carriage.pace = 0.0f;
+                return true;
+            }
             CcCommand rest = {.kind = CcSimJourneyStop(sim) == CC_JOURNEY_STOP_MIDDAY ?
                 CC_COMMAND_TAKE_JOURNEY_BREAK : CC_COMMAND_MAKE_CAMP};
             if (!ApplyCommand(journal, sim, rest, error, error_capacity)) return false;
@@ -3984,9 +3991,7 @@ static void DrawLocalPanel(const CcSim *sim, const LocalState *local)
                     journey_stop == CC_JOURNEY_STOP_MIDDAY ?
                         "ENTER BREAK  /  P PRESS ON" :
                     journey_stop == CC_JOURNEY_STOP_OVERNIGHT ?
-                        CcSimJourneyRoadHouseAvailable(sim) ?
-                            "ENTER CAMP  /  L LODGE" :
-                            "ENTER MAKE CAMP" :
+                        "THE COMPANY STOPS FOR THE NIGHT" :
                         "W PUSH  /  S CAREFUL  /  SPACE HOLD",
                     content_x, 238, 7, MUTED);
             } else {
@@ -4871,7 +4876,9 @@ static ContextActionSet BuildContextActions(
     /* The gate voice holds the input until it ends, and ENTER means
        "Thank you" there: offer nothing else meanwhile. */
     if (view == VIEW_LOCAL &&
-        (local->gate_voice_open || local->road_spoils.open)) return set;
+        (local->gate_voice_open || local->road_spoils.open ||
+         (!CcCoopClientActive() &&
+          CcSimJourneyStop(sim) == CC_JOURNEY_STOP_OVERNIGHT))) return set;
     if (local->adventure_ui && (view == VIEW_TRADE || view == VIEW_PAUSE || view == VIEW_LEDGER)) return set;
     int32_t pony = CcPonyOnRoad(sim);
     if (view == VIEW_LOCAL && pony >= 0 && !LocalCombatActive(local)) {
@@ -7952,6 +7959,7 @@ static void DrawAdventureCourtNotes(const CcSim *sim, const LocalState *local);
 #include "client/cc_adventure.inc"
 #include "client/cc_gate_voice_ui.inc"
 #include "client/cc_road_spoils.inc"
+#include "client/cc_night_stop.inc"
 #include "client/cc_road_news_ui.inc"
 #include "client/cc_oven_court.inc"
 #include "client/cc_mine_view.inc"
@@ -10329,6 +10337,8 @@ static void HandleInput(CcJournal **journal, CcSim *sim, int32_t *selected,
         return;
     }
     if (HandleRoadSpoilsInput(local, *view)) return;
+    if (HandleNightStopInput(*journal, sim, local, view,
+                             message, message_capacity)) return;
     if (HandleGateVoiceInput(*journal, sim, local, *view)) return;
     if (HandleCaravanRecovery(local, view, return_view, GetTime(),
                                message, message_capacity)) return;
@@ -11333,7 +11343,8 @@ static void HandleInput(CcJournal **journal, CcSim *sim, int32_t *selected,
             }
             if (sim->journey.active && sim->journey.phase == CC_JOURNEY_PHASE_RESTING) {
                 if (local->carriage_stopped) return;
-                if (!CcCoopClientActive()) {
+                if (!CcCoopClientActive() &&
+                    CcSimJourneyStop(sim) != CC_JOURNEY_STOP_OVERNIGHT) {
                     CcCommand rest = {.kind = CcSimJourneyStop(sim) == CC_JOURNEY_STOP_MIDDAY ?
                         CC_COMMAND_TAKE_JOURNEY_BREAK : CC_COMMAND_MAKE_CAMP};
                     (void)ApplyCommand(*journal, sim, rest, message, message_capacity);
@@ -13894,6 +13905,10 @@ int main(int argc, char **argv)
         if (view == VIEW_LOCAL && local.road_spoils.open) {
             CcOverlayFlush();
             DrawRoadSpoils(&local);
+        }
+        if (NightStopOpen(&sim, view) && !local.road_spoils.open) {
+            CcOverlayFlush();
+            DrawNightStop(&sim);
         }
         if (view == VIEW_LOCAL && sim.pony_company.encounter >= 0) {
             CcOverlayFlush();

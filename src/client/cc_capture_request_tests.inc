@@ -281,6 +281,10 @@ static int RunCapturePresentationRegression(void)
     if(!CcCaptureRequestParse(3,spoils,&request)||
        !request.capture_spoils||!request.capture_encounter||!request.capture)
         return ClientRegressionFailure("Spoils capture must win the staged road fight.");
+    char *night[]={"crownless","--capture-night","night.png"};
+    if(!CcCaptureRequestParse(3,night,&request)||
+       !request.capture_night||!request.capture_encounter||!request.capture)
+        return ClientRegressionFailure("Night capture must stage a road stop.");
     char *mine_fight[]={"crownless","--capture-mine-fight","fight"};
     if(!CcCaptureRequestParse(3,mine_fight,&request)||
        !request.capture_mine_fight||!request.capture_mine_contest||!request.capture)
