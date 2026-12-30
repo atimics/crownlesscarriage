@@ -59,6 +59,72 @@ static int CheckRoadSpoils(const CcSim *blocked)
     return 0;
 }
 
+/* The road stops for the night and waits for one of four real choices. */
+static int CheckNightStop(void)
+{
+    static CcSim staged, sim;
+    static LocalState local;
+    char error[192] = "";
+    if (!StageNightStop(&staged, error, sizeof(error)))
+        return ClientRegressionFailure("A second trip must reach a night stop.");
+    staged.player.coins = 500;
+    staged.player.cargo[CC_GOOD_BREAD] = 1;
+    for (int32_t choice = 0; choice < NIGHT_CHOICES; ++choice) {
+        char message[256] = "", feedback[256] = "";
+        ClientView view = VIEW_LOCAL, return_view = VIEW_LOCAL;
+        int32_t selected = 0, selected_situation = 0;
+        float feedback_age = 0;
+        const char *path = "night-stop.ccsave";
+        sim = staged;
+        (void)remove(path);
+        CcJournal *journal = CcJournalStart(path, &sim, error, sizeof(error));
+        if (journal == NULL) return ClientRegressionFailure(error);
+        ResetLocalState(&local);
+        BeginRoadTravelState(&sim, &local);
+        local.travel_fast_forward = true;
+        uint64_t held = CcSimHash(&sim);
+        if (!AdvanceStorybookTravel(journal, &sim, &local, 120, error,
+                                    sizeof(error)) ||
+            CcSimHash(&sim) != held)
+            return ClientRegressionFailure("The road must wait for the night choice.");
+        for (int32_t frame = 0; frame < 120; ++frame)
+            HandleInput(&journal, &sim, &selected, &selected_situation,
+                &view, &return_view, &local, (RenderTexture2D){0},
+                (Rectangle){0}, 1.0f / 60.0f, path, "", message,
+                sizeof(message), feedback, sizeof(feedback), &feedback_age);
+        if (CcSimHash(&sim) != held || local.travel_fast_forward ||
+            BuildContextActions(&sim, &local, view, 0, 0).count != 0)
+            return ClientRegressionFailure("The night panel must hold the input.");
+        bool enabled = NightChoiceEnabled(&sim, choice);
+        if (!enabled && choice != NIGHT_LODGE)
+            return ClientRegressionFailure("The night choice must be open.");
+        queued_key_press[KEY_ONE + choice] = true;
+        HandleInput(&journal, &sim, &selected, &selected_situation,
+            &view, &return_view, &local, (RenderTexture2D){0},
+            (Rectangle){0}, 1.0f / 60.0f, path, "", message,
+            sizeof(message), feedback, sizeof(feedback), &feedback_age);
+        ClientInputClearPressed();
+        bool slept = sim.current_day != staged.current_day ||
+            sim.clock.minute_subticks != staged.clock.minute_subticks;
+        if (NightStopOpen(&sim, view) == enabled ||
+            (enabled && slept != (choice != NIGHT_DRIVE)) ||
+            (sim.player.cargo[CC_GOOD_BREAD] == 0) != (choice == NIGHT_SUPPER) ||
+            (sim.player.coins < staged.player.coins) !=
+                (enabled && choice == NIGHT_LODGE))
+            return ClientRegressionFailure("Each night choice must have its own cost.");
+        held = CcSimHash(&sim);
+        if (!CcJournalClose(&journal, &sim, error, sizeof(error)))
+            return ClientRegressionFailure(error);
+        journal = CcJournalResume(path, &sim, error, sizeof(error));
+        if (journal == NULL || CcSimHash(&sim) != held)
+            return ClientRegressionFailure("A saved night must reload unchanged.");
+        if (!CcJournalClose(&journal, &sim, error, sizeof(error)))
+            return ClientRegressionFailure(error);
+        (void)remove(path);
+    }
+    return 0;
+}
+
 static int RunRoadBlockChoiceRegression(void)
 {
     CcSim sim;
@@ -155,7 +221,7 @@ static int RunRoadBlockChoiceRegression(void)
         strstr(cards.items[withdraw_index].label, "0 crowns") == NULL ||
         strstr(cards.items[withdraw_index].detail, return_time) == NULL)
         return ClientRegressionFailure("The road choice needs exact retreat terms.");
-    if (CheckRoadSpoils(&sim) != 0) return 1;
+    if (CheckRoadSpoils(&sim) != 0 || CheckNightStop() != 0) return 1;
     CcMoney coins = sim.player.coins;
     int32_t cargo = CcPlayerCargoUsed(&sim.player);
     int32_t day = sim.current_day;

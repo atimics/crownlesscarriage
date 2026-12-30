@@ -1258,6 +1258,13 @@ static bool CcCapturePrepareMessage(const CcCaptureRequest *request, CcCaptureSc
     } else if (request->capture_creature_media) {
         (void)snprintf(message, message_size, "Creature settlement.");
     }
+    if (request->capture_night) {
+        if (!StageNightStop(scene->sim, message, message_size)) return false;
+        BeginRoadTravelState(scene->sim, scene->local);
+        *scene->view = VIEW_LOCAL;
+        (void)snprintf(message, message_size, "Night falls on the road.");
+        return true;
+    }
     if (request->capture_spoils) {
         BeginRoadLocalState(scene->sim, scene->local, true);
         scene->local->agent.combat.health = 73.0f;
