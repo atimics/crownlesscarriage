@@ -280,7 +280,7 @@ typedef struct RoadSpoils {
     CcMoney wound_cost;
     CcGood good;
     int32_t quantity;
-    char trophy[CC_NAME_CAPACITY];
+    char trophy[CC_MAP_NAME_CAPACITY];
     int32_t trophy_value;
 } RoadSpoils;
 
