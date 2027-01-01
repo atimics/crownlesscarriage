@@ -1,9 +1,11 @@
 # Crownless Carriage
 
-Crownless is a game about a travelling company in a changing world. Walk through
-town streets, meet the people who live there, and prepare your carriage for the
-road. Follow a lead into Low Silver Pit, bargain with its haulers, and bring
-goods or news home.
+**Take bread down a mine shaft. Come home with gold, a story, or both.**
+
+In Crownless you lead a travelling company through a changing world. Ask Jory
+Fen about Low Silver Pit in Silverwick. Load the carriage, follow the road
+and strike a bargain with the haulers. Your pack has eight slots. What
+will you leave behind?
 
 [Play in your browser](https://crownless.ca).
 
@@ -88,6 +90,17 @@ The goal is one continuous world across town, road, and dungeon. The
 [continuous-world plan](docs/design/outside-city-redesign.md) covers shared
 movement and interaction rules. The [mine plan](docs/design/silverwick-mine-slice.md#scope)
 sets out the wider Underroad beyond the first playable level.
+
+## How a journey gets tested
+
+A player can save beside the road, reload and turn the team around. A change
+to that trip raises three different questions for reviewers.
+
+| Question | Evidence |
+| --- | --- |
+| Does the simulation agree across platforms? | [CI](.github/workflows/ci.yml) compares state traces from Linux x86-64, macOS ARM64 and WebAssembly. A mismatch produces a diff. |
+| Does the carriage respond to the player? | The [road workflow](.github/workflows/continuous-road-travel.yml) runs movement, save and shared-play checks for relevant changes. It records eight seconds of driving for visual review in the `continuous-road-travel-review` artifact. |
+| Does the bargain still matter back in town? | The [Silverwick playthrough](docs/reviews/silverwick-first-haul-2026-09-19.md) follows one trip through the sale, the report to Jory and a save check. It records what happened on that build. Repeat the trip when those choices change. |
 
 ## Build and check
 
